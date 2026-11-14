@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Edytory / IDE
+.idea/
+.vscode/
+*.swp
+
+# Zmienne środowiskowe i sekrety
+.env
+.env.*
+!.env.example
+
+# Logi
+*.log
