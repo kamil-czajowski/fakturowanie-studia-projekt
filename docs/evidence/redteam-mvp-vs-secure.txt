@@ -1,0 +1,49 @@
+
+  Wirtualny Red Teamer - System Bilingowy (scenariusz 2)
+
+  Atak                                        OWASP25  MVP (Faza 1)    Wersja bezpieczna
+  ──────────────────────────────────────────────────────────────────────────────────────
+  IDOR: odczyt faktury innej firmy            A01      ✗ PODATNE       ✓ ZABLOKOWANE   
+  IDOR: enumeracja sekwencyjnych ID           A01      ✗ PODATNE       ✓ ZABLOKOWANE   
+  IDOR: pobranie cudzego PDF                  A01      ✗ PODATNE       ✓ ZABLOKOWANE   
+  Mass assignment: faktura w imieniu firmy B  A01/A06  ✗ PODATNE       ✓ ZABLOKOWANE   
+  SQL injection: obejście logowania           A05/A07  ✗ PODATNE       ✓ ZABLOKOWANE   
+  SQL injection: UNION -> hashe haseł         A05/A04  ✗ PODATNE       ✓ ZABLOKOWANE   
+  Path traversal: pobranie bazy danych        A01      ✗ PODATNE       ✓ ZABLOKOWANE   
+  SSRF: metadane chmury (logo_url)            A01      ✗ PODATNE       ✓ ZABLOKOWANE   
+  SSRF: odczyt pliku file://                  A01      ✗ PODATNE       ✓ ZABLOKOWANE   
+  JWT: słaby klucz -> fałszywy token          A04/A07  ✗ PODATNE       ✓ ZABLOKOWANE   
+  Information disclosure                      A02/A10  ✗ PODATNE       ✓ ZABLOKOWANE   
+  Brute force logowania                       A07      ✗ PODATNE       ✓ ZABLOKOWANE   
+  Nagłówki bezpieczeństwa / CORS              A02      ✗ PODATNE       ✓ ZABLOKOWANE   
+
+  Dowody - MVP (Faza 1) (http://127.0.0.1:8001)
+    • IDOR: odczyt faktury innej firmy: anna (firma A) odczytała fakturę FV/2026/0001 firmy B, nabywca: Delta Retail Sp. j.
+    • IDOR: enumeracja sekwencyjnych ID: sekwencyjne ID: pobrano 2 cudzych faktur (id [3, 4]...)
+    • IDOR: pobranie cudzego PDF: pobrano PDF cudzej faktury (1705 B)
+    • Mass assignment: faktura w imieniu firmy B: anna wystawiła fakturę FV/HACKED/0001 w imieniu firmy B
+    • SQL injection: obejście logowania: zalogowano jako 'admin' bez hasła (payload: admin' --)
+    • SQL injection: UNION -> hashe haseł: wyciek 3 hashy MD5; złamane: anna:anna123, bartek:bartek123, admin:admin
+    • Path traversal: pobranie bazy danych: pobrano całą bazę danych (24576 B) przez ../invoices.db
+    • SSRF: metadane chmury (logo_url): serwer pobrał latest/meta-data/iam/security-credentials/invoice-role - odczytano AccessKeyId=DEMO-FAKE-ACCESS-KEY-ID
+    • SSRF: odczyt pliku file://: odczyt pliku lokalnego file:///etc/hosts -> '# localhost is used to configure the loopback interface'
+    • JWT: słaby klucz -> fałszywy token: złamany klucz HS256 'secret123', sfałszowany token admina -> HTTP 200, 5 faktur
+    • Information disclosure: ścieżka na serwerze: ~/Desktop/fakturowanie-studia-projekt/phase1-vulnerable/storage/invoice_1.pdf; stack trace w odpowiedzi HTTP 500; publiczna dokumentacja /docs; hash hasła w odpowiedzi logowania
+    • Brute force logowania: 12 prób bez blokady (brak rate limitingu)
+    • Nagłówki bezpieczeństwa / CORS: brak nagłówków: x-content-type-options, content-security-policy, x-frame-options; CORS dla obcej domeny: https://evil.example
+
+  Dowody - Wersja bezpieczna (http://127.0.0.1:8000)
+    • IDOR: odczyt faktury innej firmy: HTTP 404 - odpowiedź taka sama jak dla nieistniejącej faktury
+    • IDOR: enumeracja sekwencyjnych ID: identyfikatory UUIDv4 + autoryzacja: odpowiedzi [422, 422, 404]
+    • IDOR: pobranie cudzego PDF: HTTP 404
+    • Mass assignment: faktura w imieniu firmy B: mass assignment -> HTTP 422, cudza firma -> HTTP 404
+    • SQL injection: obejście logowania: HTTP 401
+    • SQL injection: UNION -> hashe haseł: HTTP 200, zapytanie sparametryzowane - wyników: 0
+    • Path traversal: pobranie bazy danych: HTTP 404
+    • SSRF: metadane chmury (logo_url): logo_url odrzucony (HTTP [405, 422]), żądań do metadanych: 0
+    • SSRF: odczyt pliku file://: HTTP [405, 422]
+    • JWT: słaby klucz -> fałszywy token: klucz nie złamany (31 prób), alg=none -> HTTP 401
+    • Information disclosure: brak ścieżek, stack trace'ów i dokumentacji API
+    • Brute force logowania: HTTP 429 po 5 próbach
+    • Nagłówki bezpieczeństwa / CORS: CSP, nosniff, X-Frame-Options obecne; CORS zamknięty
+
