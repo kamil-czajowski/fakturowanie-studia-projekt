@@ -71,7 +71,7 @@ def upload_logo(
     request: Request,
 ) -> Response:
     company = _company_or_404(conn, request, str(company_id), user.id)
-    wait = request.app.state.write_limiter.hit(f"logo|{user.id}")
+    wait = request.app.state.logo_limiter.hit(user.id)
     if wait is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

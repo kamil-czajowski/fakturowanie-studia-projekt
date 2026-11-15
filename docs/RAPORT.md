@@ -39,7 +39,8 @@ który przed zbudowaniem obrazu uruchamia skanery bezpieczeństwa.
 |---|---|---|
 | Ataki z zestawu red team (13 scenariuszy) | **13 skutecznych** | **0 skutecznych** (13/13 zablokowanych) |
 | Znaleziska SAST (Semgrep + Bandit) | 24 (15 trafnych po weryfikacji) | **0** |
-| Testy automatyczne | 3 testy dymne | **183 testy** (funkcjonalne + regresja bezpieczeństwa), pokrycie **96%** |
+| Testy automatyczne | 3 testy dymne | **206 testów** (funkcjonalne + regresja bezpieczeństwa), pokrycie **96%** |
+| Niezależny przegląd kodu | — | 8 potwierdzonych znalezisk (głównie DoS) — wszystkie naprawione ([4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)) |
 | Hasła | MD5 bez soli, konto `admin/admin` | Argon2id, min. 15 znaków, brak kont domyślnych |
 | Zapytania SQL | f-stringi z danymi użytkownika | 100% statycznych zapytań parametryzowanych |
 | Podatności z dostępną poprawką w obrazie (Trivy) | — (brak obrazu) | **0** |
@@ -329,16 +330,17 @@ z `onload`, poliglota PNG+PHP, bomba dekompresyjna, zbyt duży plik…).
 | V-04, V-05 | Wyłącznie statyczne zapytania z parametrami (`?`, `:nazwa`) — w kodzie nie ma ani jednego dynamicznie składanego SQL; escapowanie metaznaków `LIKE`; generyczne błędy | `db.py`, `repositories.py` | `test_sql_injection_*` (12 przypadków), `test_like_wildcards_*` |
 | V-07 | Brak parametru z nazwą pliku; nazwy plików generowane przez serwer (UUID), walidowane wzorcem i zamknięte w katalogu magazynu; `O_EXCL | O_NOFOLLOW`, uprawnienia `0600`; skrót SHA-256 w bazie weryfikowany przy każdym odczycie | `services/storage.py` | `test_path_traversal_*`, `test_tampered_pdf_is_detected_*` |
 | V-08 | Klucz ≥ 32 bajtów z magazynu sekretów, start odmawiany przy słabym kluczu; algorytm przypięty (`HS256`, `alg=none` odrzucany); wymagane `exp`, `nbf`, `iat`, `iss`, `aud`, `sub`, `jti`; ważność 15 min; unieważnianie przy wylogowaniu (lista `jti`) | `config.py`, `security/tokens.py`, `deps.py` | `test_auth.py` (21 przypadków, m.in. `alg=none`, zły klucz, wygasły, zła publiczność) |
-| V-09 | Argon2id (RFC 9106: t=3, m=64 MiB, p=4) z automatycznym rehashowaniem; brak kont domyślnych — konta zakłada CLI, hasło przez `getpass`/stdin (nigdy w argumentach), min. 15 znaków (NIST SP 800-63B-4); stały czas odpowiedzi (fikcyjny hash dla nieistniejących kont) | `security/passwords.py`, `__main__.py` | `test_wrong_password_and_unknown_user_are_indistinguishable`, `test_cli.py` |
+| V-09 | Argon2id z parametrami OWASP (m=19 MiB, t=2, p=1), maks. 4 obliczenia równolegle (ograniczona pamięć — zob. 4.7), automatyczne rehashowanie; brak kont domyślnych — konta zakłada CLI, hasło przez `getpass`/stdin (nigdy w argumentach), min. 15 znaków (NIST SP 800-63B-4); stały czas odpowiedzi (fikcyjny hash dla nieistniejących kont) | `security/passwords.py`, `__main__.py` | `test_wrong_password_and_unknown_user_are_indistinguishable`, `test_cli.py` |
 | V-10 | Domyślnie `production`; dokumentacja API tylko w `development`; jednolite błędy z `request_id` (szczegóły tylko w logu serwera); walidacja bez odbijania danych wejściowych; brak ścieżek w API; brak nagłówka `server` | `main.py`, `errors.py`, `security/middleware.py` | `test_http_hardening.py` |
-| V-11 | Okno przesuwne: 5 prób/min na konto+IP i 20/min na IP (password spraying), `429` + `Retry-After`; limity także na wystawianie faktur i upload; w chmurze dodatkowo reguła rate-based w AWS WAF | `security/rate_limit.py`, `routers/auth.py` | `test_brute_force_is_rate_limited`, `test_password_spraying_*` |
+| V-11 | Okno przesuwne: 5 prób/min na konto+IP i 20/min na IP (password spraying) — limit per IP liczony **przed** walidacją treści żądania, więc obejmuje też żądania z błędnym body; `429` + `Retry-After`; limity także na wystawianie faktur i upload logo; w chmurze dodatkowo reguła rate-based w AWS WAF | `security/rate_limit.py`, `routers/auth.py` | `test_brute_force_is_rate_limited`, `test_password_spraying_*` |
 | V-12 | CORS tylko z jawnej listy (gwiazdka odrzucana przy starcie), bez credentials; CSP `default-src 'none'`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, COOP/CORP, `Permissions-Policy`, `Cache-Control: no-store`, HSTS w produkcji | `security/middleware.py`, `config.py` | `test_security_headers_*`, `test_cors_*` |
 | V-13 | `Decimal` w pamięci i grosze jako liczby całkowite w bazie; VAT liczony od sumy netto w każdej stawce (art. 106e ust. 1 pkt 13–14 ustawy o VAT); numeracja w transakcji `BEGIN IMMEDIATE` + ograniczenia `UNIQUE`; tabele `STRICT` | `services/money.py`, `db.py` | `test_vat_is_computed_per_rate_*`, `test_vat_rounding_per_rate_not_per_line` |
 | V-14 | Logi JSON (jedna linia = jedno zdarzenie, odporne na wstrzykiwanie CR/LF), `X-Request-ID`, zdarzenia bezpieczeństwa (`auth.*`, `authz.denied`, `upload.rejected`, `integrity.*`) i audytu (`invoice.issued/downloaded`); bez danych osobowych, haseł i tokenów | `logging_config.py` | `test_cross_tenant_attempts_are_logged` |
 | V-15 | Lock-file z hashami SHA-256 (`pip-compile`), instalacja `--require-hashes --only-binary`, SCA w CI, Dependabot z 7-dniowym opóźnieniem nowych wydań, SBOM | `requirements*.txt`, `Dockerfile`, pipeline | job `sca-iac` |
 
-**Dodatkowe zabezpieczenia (defense in depth)** niewynikające bezpośrednio z luk MVP: limit
-rozmiaru ciała żądania (zadeklarowanego i strumieniowanego), normalizacja Unicode NFC i
+**Dodatkowe zabezpieczenia (defense in depth)** niewynikające bezpośrednio z luk MVP: limity
+rozmiaru ciała żądania per trasa (64 KiB dla JSON, osobny dla uploadu logo; zadeklarowane i
+strumieniowane), ograniczona odpowiedź walidacji (maks. 20 błędów), normalizacja Unicode NFC i
 odrzucanie znaków sterujących oraz znaków zmiany kierunku tekstu (fałszowanie wizualne
 numerów kont na fakturze), walidacja NIP (suma kontrolna, tylko cyfry ASCII) i IBAN,
 `PRAGMA trusted_schema=OFF` i `secure_delete=ON` w SQLite, `umask 077`, ograniczenia
@@ -346,8 +348,8 @@ zakresu dat i liczby pozycji faktury, sondy `/health` i `/ready`.
 
 ### 4.6 Weryfikacja remediacji
 
-1. **Testy regresji bezpieczeństwa** — 183 testy w `tests/` (pokrycie 96%, próg w CI 90%);
-   każda luka V-01…V-15 ma co najmniej jeden test, który odtwarza atak.
+1. **Testy regresji bezpieczeństwa** — 206 testów w `tests/` (pokrycie 96%, próg w CI 90%);
+   każda luka V-01…V-15 i każde znalezisko z przeglądu (4.7) ma test, który odtwarza atak.
 2. **Atak dynamiczny** — [`redteam/attack_demo.py`](../redteam/attack_demo.py) wykonuje te same
    13 ataków na obie wersje: [wynik](evidence/redteam-mvp-vs-secure.txt). W CI ten sam skrypt
    (`--strict`) atakuje zbudowany, utwardzony kontener — pipeline nie przepuści obrazu, jeśli
@@ -360,6 +362,32 @@ zakresu dat i liczby pozycji faktury, sondy `/health` i `/ready`.
 4. **Funkcjonalność zachowana** — te same procesy biznesowe (logowanie, wystawianie, lista,
    wyszukiwarka, PDF) działają; doszły m.in. poprawne polskie znaki, podsumowanie VAT według
    stawek i wielostronicowe faktury.
+
+### 4.7 Niezależny przegląd bezpieczeństwa („druga para oczu”)
+
+Po remediacji kod `app/` przejrzał osobny agent AI **bez dostępu do wcześniejszych ustaleń**
+(otrzymał tylko kod i opis dziedziny), żeby ocena nie była zakotwiczona na założeniach
+autorów. Potwierdził, że izolacja firm, JWT, SQL, ścieżki plików, mass assignment, SSRF,
+CORS i obsługa błędów są poprawne — i znalazł klasę, którą przeoczyły zarówno skanery,
+jak i pierwszy przegląd: **wyczerpanie zasobów (DoS)**. Każde znalezisko zostało
+**odtworzone przez zespół** przed poprawką, a następnie pokryte testem regresji
+([`tests/test_resilience.py`](../tests/test_resilience.py)).
+
+| # | Znalezisko (potwierdzone) | Wpływ | Poprawka |
+|---|---|---|---|
+| R-1 | Logowanie: 1,8 MiB JSON z 150 000 nieoczekiwanych kluczy → 150 000 błędów walidacji, 12,8 MiB odpowiedzi; walidacja przed limiterem | kilka równoległych żądań przekracza limit pamięci kontenera (512 MiB) → restart | limity ciała per trasa (JSON 64 KiB → HTTP 413 po samym nagłówku), maks. 20 błędów w odpowiedzi, limit per IP liczony przed walidacją |
+| R-2 | Argon2id 64 MiB na każde sprawdzenie hasła (także dla nieistniejących kont), bez limitu współbieżności | 20 równoległych logowań ≈ 1,3 GiB → OOM | parametry OWASP (19 MiB), maks. 4 hashe naraz, przy nasyceniu `503` + `Retry-After` |
+| R-3 | `limit_concurrency=200` w uvicorn liczy też połączenia, które nie wysłały nagłówków | 200 „wiszących” gniazd (slowloris) → `503` dla wszystkich | usunięty limit; uvicorn działa wyłącznie za buforującym proxy (ALB) lub na `127.0.0.1` — zob. rozdz. 7 |
+| R-4 | Progresywny JPEG 512 KiB z ~40 000 skanów — 2 s CPU na dekodowanie | jedno konto zużywa cały rdzeń | limit 32 skanów (znacznik SOS) przed dekodowaniem, osobny limit 5 uploadów/min |
+| R-5 | Silnik PDF podmienia `{nb}` (liczba stron) także w tekście użytkownika: uwagi „{nb}000 PLN” w bazie, „1000 PLN” na fakturze | dokument księgowy niezgodny z danymi (integralność) | losowy alias liczby stron ze znaków Unicode, których walidacja nie przepuszcza |
+| R-6 | Wylogowany token usuwany z listy odwołanych w chwili `exp`, choć walidacja toleruje 5 s rozjazdu zegarów | token ponownie ważny przez maks. 5 s | czyszczenie listy dopiero po `exp` + tolerancja + margines |
+| R-7 | Polecenia CLI (inne niż `serve`) tworzyły bazę z uprawnieniami `0644`; CLI nie walidowało nazw (przepuszczało znaki bidi i nowe linie) | hashe haseł i dane firm czytelne dla innych użytkowników hosta; fałszowanie wizualne na fakturach | `umask 077` dla wszystkich poleceń, te same walidatory co w API, katalog `secrets/` z prawami `700` |
+| R-8 | Logi JSON z `ensure_ascii=False` przepuszczały U+2028/U+0085 z adresu URL | podział jednego wpisu na kilka „linii” w czytnikach logów (fałszowanie wpisów) | logi wyłącznie w ASCII (`ensure_ascii=True`) |
+
+Uwagi, które nie wymagały zmian w kodzie, trafiły do ryzyk rezydualnych (rozdz. 7): blokada
+zapisu SQLite na czas renderowania PDF oraz brak limitu per konto niezależnego od adresu IP.
+Wniosek: przegląd przez niezależnego recenzenta — człowieka albo drugi, „czysty” model —
+wychwytuje inne klasy błędów niż SAST i testy pisane przez autorów kodu.
 
 ---
 
@@ -401,7 +429,7 @@ także dla niezmienionego kodu).
 ```mermaid
 flowchart LR
     PR["push / pull request<br/>/ cron co tydzień"] --> T & S & G & C & B
-    T["test<br/>ruff, mypy --strict,<br/>183 testy, pokrycie ≥ 90%"]
+    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>206 testów, pokrycie ≥ 90%"]
     S["sast<br/>Semgrep + Bandit"]
     G["secrets<br/>Gitleaks — cała historia"]
     C["sca-iac<br/>pip-audit, Trivy fs,<br/>Hadolint, zizmor"]
@@ -412,7 +440,7 @@ flowchart LR
 
 | Etap | Narzędzia | Bramka (zatrzymuje pipeline) |
 |---|---|---|
-| `test` | ruff (z regułami bezpieczeństwa `S`), mypy strict, pytest + coverage | błąd lintera/typów, test, pokrycie < 90% |
+| `test` | ruff (z regułami bezpieczeństwa `S`), mypy strict, strażnik Trojan Source (`tools/check_invisible_chars.py` — niewidoczne i dwukierunkowe znaki we wszystkich śledzonych plikach), pytest + coverage | błąd lintera/typów, niewidoczny znak, test, pokrycie < 90% |
 | `sast` | Semgrep (OWASP Top 10, security-audit, JWT, secrets), Bandit | dowolne znalezisko |
 | `secrets` | Gitleaks — cała historia gita | dowolny sekret |
 | `sca-iac` | pip-audit (lock-file), Trivy `fs` (zależności, sekrety, Dockerfile), Hadolint, zizmor (bezpieczeństwo samego workflow) | znana podatność, HIGH/CRITICAL, ostrzeżenie Hadolint, problem ≥ medium w workflow |
@@ -644,6 +672,9 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 | Ryzyko / ograniczenie | Plan |
 |---|---|
 | Limiter prób logowania jest lokalny dla jednej instancji | przy skalowaniu: ElastiCache lub wyłącznie WAF rate-based |
+| Limity zależą od adresu IP: rozproszony atak z wielu adresów omija je, a przy błędnej konfiguracji proxy wszyscy klienci „mają” adres load balancera | `INVOICE_FORWARDED_ALLOW_IPS` = podsieci ALB (nigdy `*` — wtedy liczy się adres podany przez klienta); reputacja IP w WAF; rozważyć łagodne spowalnianie per konto (bez twardej blokady, która sama byłaby wektorem DoS) |
+| uvicorn nie ma limitu czasu na odczyt nagłówków (slowloris) | serwis nigdy nie jest wystawiony bezpośrednio: ALB przekazuje tylko kompletne żądania, lokalnie port tylko na `127.0.0.1` |
+| Renderowanie PDF odbywa się w transakcji zapisu (blokada SQLite ~0,2 s na fakturę) | limit 30 faktur/min na użytkownika; przy RDS — numeracja z sekwencji i renderowanie poza transakcją |
 | Brak MFA i SSO | logowanie przez IdP firmy (OIDC) z MFA; aplikacja przyjmuje wtedy tokeny IdP |
 | Rotacja klucza JWT unieważnia sesje | obsługa `kid` i dwóch aktywnych kluczy |
 | SQLite + EFS — jedna instancja zapisująca | migracja do RDS PostgreSQL + S3 Object Lock (warstwy przygotowane) |
@@ -658,7 +689,7 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 
 ```bash
 make install        # .venv + zależności z hashami
-make test           # 183 testy + pokrycie
+make test           # 206 testów + pokrycie
 make test-mvp       # dowód, że MVP z Fazy 1 działa
 make lint sast sca  # ruff, mypy, Bandit, Semgrep, pip-audit
 make secret-scan iac-scan docker-scan   # Gitleaks, Hadolint, Trivy config/image

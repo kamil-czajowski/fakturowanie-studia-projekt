@@ -29,6 +29,14 @@ repos:
         args: [--fix]
       - id: ruff-format
 
+  - repo: local
+    hooks:
+      - id: trojan-source-guard
+        name: Trojan Source guard (invisible / bidi characters)
+        entry: python3 tools/check_invisible_chars.py
+        language: system
+        pass_filenames: false
+
   - repo: https://github.com/PyCQA/bandit
     rev: 92ae8b82fb422a639f0ed8d99e96cea769594e08 # frozen: 1.9.4
     hooks:

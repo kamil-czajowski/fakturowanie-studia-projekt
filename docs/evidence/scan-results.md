@@ -61,10 +61,13 @@ Teamera” i potwierdziły testy dynamiczne (`redteam/attack_demo.py`).
 
 Bandit przy pierwszym skanie wersji bezpiecznej zgłosił **B613 (Trojan Source, HIGH)**
 w `app/schemas.py:37`: lista zakazanych znaków sterujących Unicode została zapisana
-dosłownymi znakami bidi zamiast sekwencji `‮`. Kod był poprawny funkcjonalnie, ale
+dosłownymi znakami bidi zamiast sekwencji `\u202e`. Kod był poprawny funkcjonalnie, ale
 plik źródłowy zawierał niewidoczne znaki zmieniające kierunek tekstu — klasyczny wektor
 ukrywania logiki przed recenzentem. Znaki zamieniono na jawne sekwencje ucieczki, a
-dodatkowy skan całego repozytorium nie wykazał innych niewidocznych znaków.
+ten sam problem pojawił się później jeszcze dwa razy (w testach i dokumentacji, których
+Bandit nie skanuje). Dlatego pipeline ma osobną bramkę
+[`tools/check_invisible_chars.py`](../../tools/check_invisible_chars.py), która sprawdza
+**wszystkie** śledzone pliki tekstowe — kod, testy, dokumentację i konfigurację.
 
 ## 3. Sekrety, zależności, IaC, workflow
 

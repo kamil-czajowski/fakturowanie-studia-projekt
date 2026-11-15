@@ -68,6 +68,33 @@ SingleLineText = Annotated[str, StringConstraints(min_length=1, max_length=200),
 AddressText = Annotated[str, StringConstraints(min_length=1, max_length=300), AfterValidator(_address)]
 NotesText = Annotated[str, StringConstraints(min_length=1, max_length=1000), AfterValidator(_notes)]
 
+
+# Plain-function variants of the same rules, for input that does not arrive through the API
+# (management CLI) but still ends up on invoices.
+def validate_single_line(value: str, *, max_length: int = 200) -> str:
+    text = _single_line(value)
+    if len(text) > max_length:
+        raise ValueError(f"text longer than {max_length} characters")
+    return text
+
+
+def validate_address(value: str) -> str:
+    text = _address(value)
+    if len(text) > 300:
+        raise ValueError("address longer than 300 characters")
+    return text
+
+
+_USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{2,63}")
+
+
+def validate_username(value: str) -> str:
+    username = value.strip().lower()
+    if not _USERNAME_RE.fullmatch(username):
+        raise ValueError("username must be 3-64 characters: a-z, 0-9, '.', '_' or '-'")
+    return username
+
+
 # ------------------------------------------------------------------ domain values ---
 
 _NIP_WEIGHTS = (6, 5, 7, 2, 3, 4, 5, 6, 7)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
+from collections.abc import Sequence
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
@@ -94,19 +96,37 @@ class RequestBodyTooLargeError(HTTPException):
 
 
 class BodySizeLimitMiddleware:
-    """Rejects oversized requests (DoS protection) - both declared and streamed bodies."""
+    """Rejects oversized requests (DoS protection) - both declared and streamed bodies.
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    JSON endpoints get a small default limit (a large body is cheap to send but expensive
+    to parse and validate); selected routes, such as the logo upload, get their own limit.
+    """
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int,
+        overrides: Sequence[tuple[str, re.Pattern[str], int]] = (),
+    ) -> None:
         self.app = app
-        self.max_bytes = max_bytes
+        self.default_max_bytes = max_bytes
+        self.overrides = tuple(overrides)
+
+    def _limit_for(self, scope: Scope) -> int:
+        for method, path_pattern, max_bytes in self.overrides:
+            if scope["method"] == method and path_pattern.fullmatch(scope["path"]):
+                return max_bytes
+        return self.default_max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
+        max_bytes = self._limit_for(scope)
         declared = Headers(scope=scope).get("content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > self.max_bytes):
+        if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
             await _too_large(scope, receive, send)
             return
 
@@ -118,7 +138,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     raise RequestBodyTooLargeError()
             return message
 

@@ -70,8 +70,11 @@ jobs:
 
       - name: Ruff - lint and format
         run: |
-          ruff check app tests redteam
-          ruff format --check app tests redteam
+          ruff check app tests redteam tools
+          ruff format --check app tests redteam tools
+
+      - name: Trojan Source guard - no invisible or bidi control characters in tracked files
+        run: python tools/check_invisible_chars.py
 
       - name: Mypy - strict typing
         run: mypy

@@ -21,7 +21,15 @@ import jwt
 
 ALGORITHM = "HS256"
 MAX_TOKEN_LENGTH = 4096
+LEEWAY_SECONDS = 5  # tolerated clock skew for exp/nbf/iat
 _REQUIRED_CLAIMS = ["exp", "iat", "nbf", "iss", "aud", "sub", "jti"]
+
+
+def revocation_purge_cutoff(now: int) -> int:
+    """Revoked ``jti`` entries may be deleted only once the token can no longer pass
+    validation - i.e. after ``exp`` *plus* the leeway (and a safety margin). Purging at
+    ``exp`` would briefly re-enable a logged-out token."""
+    return now - LEEWAY_SECONDS - 60
 
 
 @dataclass(frozen=True)
@@ -70,7 +78,7 @@ class TokenService:
             audience=self._audience,
             issuer=self._issuer,
             options={"require": _REQUIRED_CLAIMS},
-            leeway=5,
+            leeway=LEEWAY_SECONDS,
         )
         if payload.get("typ") != "access":
             raise jwt.InvalidTokenError("unexpected token type")

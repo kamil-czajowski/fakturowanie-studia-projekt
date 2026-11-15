@@ -1,7 +1,8 @@
 """Structured JSON logging with request correlation and dedicated security events.
 
-* every line is a single JSON object (CloudWatch / Loki friendly) - JSON encoding also
-  neutralises log injection (CR/LF in user input cannot forge new log lines);
+* every line is a single ASCII-only JSON object (CloudWatch / Loki friendly) - the
+  encoding neutralises log injection (CR/LF or Unicode line separators in user input
+  cannot forge new log lines);
 * the request id is propagated through a context variable;
 * security events (failed logins, denied access, rejected uploads...) go to the
   ``invoice.security`` logger so they can be routed to a SIEM and alerted on;
@@ -40,7 +41,9 @@ class JsonFormatter(logging.Formatter):
                 payload[key] = value
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False, default=str)
+        # ensure_ascii: also escapes U+2028/U+2029/U+0085, which some log readers treat as line
+        # breaks - a request path containing them must not be able to forge extra log lines.
+        return json.dumps(payload, ensure_ascii=True, default=str)
 
 
 def configure_logging(level: str = "INFO") -> None:

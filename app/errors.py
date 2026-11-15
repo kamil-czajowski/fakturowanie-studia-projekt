@@ -21,6 +21,8 @@ from app.security.middleware import RequestBodyTooLargeError
 
 logger = logging.getLogger("invoice.errors")
 
+MAX_REPORTED_ERRORS = 20
+
 
 def _body(detail: Any) -> dict[str, Any]:
     return {"detail": detail, "request_id": request_id_var.get()}
@@ -33,15 +35,20 @@ async def _http_error(request: Request, exc: Exception) -> JSONResponse:
 
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     validation_exc = cast(RequestValidationError, exc)
+    all_errors = validation_exc.errors()
+    # Bounded response: a body with thousands of unexpected keys must not be amplified into
+    # a response with thousands of error objects (CPU, memory and bandwidth DoS).
     errors = [
         {
             "loc": [str(part) for part in error.get("loc", ())],
             "msg": error.get("msg"),
             "type": error.get("type"),
         }
-        for error in validation_exc.errors()
+        for error in all_errors[:MAX_REPORTED_ERRORS]
     ]
-    return JSONResponse(_body(errors), status_code=422)
+    body = _body(errors)
+    body["error_count"] = len(all_errors)
+    return JSONResponse(body, status_code=422)
 
 
 async def _body_too_large(request: Request, exc: Exception) -> JSONResponse:

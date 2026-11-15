@@ -60,13 +60,15 @@ class Settings(BaseSettings):
     port: int = Field(default=8000, ge=1, le=65535)
     forwarded_allow_ips: str = "127.0.0.1"
     cors_allowed_origins: list[str] = Field(default_factory=list)
-    max_request_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    # JSON bodies: the largest valid invoice (50 items) is ~40 KiB; logo uploads have their own limit.
+    max_request_bytes: int = Field(default=64 * 1024, ge=1024)
 
     # --- abuse protection -----------------------------------------------------------------
     login_max_attempts: int = Field(default=5, ge=1)
     login_max_attempts_per_ip: int = Field(default=20, ge=1)
     login_window_seconds: int = Field(default=60, ge=1)
     write_max_per_minute: int = Field(default=30, ge=1)
+    logo_uploads_per_minute: int = Field(default=5, ge=1)
     max_logo_bytes: int = Field(default=512 * 1024, ge=1024)
 
     # --- demo / observability -------------------------------------------------------------

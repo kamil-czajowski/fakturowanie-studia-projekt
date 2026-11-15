@@ -13,12 +13,14 @@ Fix for SSRF in the PDF generator (Phase 1 fetched ``logo_url`` with ``urllib``)
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 from fpdf import FPDF
 from fpdf.enums import (
@@ -124,6 +126,17 @@ def _line_count(pdf: FPDF, width: float, line_height: float, text: str) -> int:
 class _InvoicePDF(FPDF):
     footer_text = ""
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # fpdf2 replaces its page-count alias ("{nb}" by default) everywhere in the document,
+        # user text included: notes "Refund: {nb}000 PLN" would print as "Refund: 1000 PLN"
+        # while the database keeps the original. The alias used here consists of random
+        # Private Use Area characters, which input validation rejects (category "Co"), so
+        # user-supplied text can never contain it. Three characters keep the space fpdf2
+        # reserves for the page count the same as for the default alias.
+        self.page_count_alias = "".join(chr(0xE000 + secrets.randbelow(0x1900)) for _ in range(3))
+        self.alias_nb_pages(self.page_count_alias)
+
     def footer(self) -> None:
         self.set_y(-14)
         self.set_draw_color(*RULE)
@@ -132,7 +145,7 @@ class _InvoicePDF(FPDF):
         self.set_font(FONT_FAMILY, "", 7)
         self.set_text_color(*MUTED)
         self.cell(CONTENT_WIDTH * 0.8, 5, self.footer_text, align=Align.L)
-        self.cell(CONTENT_WIDTH * 0.2, 5, f"Strona {self.page_no()}/{{nb}}", align=Align.R)
+        self.cell(CONTENT_WIDTH * 0.2, 5, f"Strona {self.page_no()}/{self.page_count_alias}", align=Align.R)
 
 
 class InvoicePdfRenderer:

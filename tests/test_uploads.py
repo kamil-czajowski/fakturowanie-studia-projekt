@@ -123,7 +123,7 @@ def test_logo_can_be_removed(world: World) -> None:
 
 
 def test_upload_is_rate_limited(make_world) -> None:
-    world = make_world(write_max_per_minute=2)
+    world = make_world(logo_uploads_per_minute=2)
     assert upload(world, png_bytes()).status_code == 204
     assert upload(world, png_bytes()).status_code == 204
     assert upload(world, png_bytes()).status_code == 429

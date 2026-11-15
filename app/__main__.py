@@ -18,6 +18,7 @@ import argparse
 import getpass
 import http.client
 import os
+import sqlite3
 import sys
 import uuid
 from collections.abc import Sequence
@@ -32,8 +33,11 @@ def _serve() -> int:
     from app.logging_config import configure_logging
 
     settings = get_settings()
-    os.umask(0o077)  # database, WAL files and PDFs are created owner-only (0600)
     configure_logging(settings.log_level)
+    # No `limit_concurrency`: uvicorn counts idle, half-open connections against it, so 200
+    # slow sockets (slowloris) would turn every legitimate request into a 503. uvicorn has
+    # no header-read timeout either - in every deployment it sits behind a buffering proxy
+    # (AWS ALB) that only forwards complete requests; locally it listens on 127.0.0.1.
     uvicorn.run(
         "app.main:create_app",
         factory=True,
@@ -46,7 +50,7 @@ def _serve() -> int:
         access_log=False,
         timeout_keep_alive=5,
         timeout_graceful_shutdown=10,
-        limit_concurrency=200,
+        h11_max_incomplete_event_size=16 * 1024,
     )
     return 0
 
@@ -79,7 +83,13 @@ def _read_password(from_stdin: bool) -> str:
 def _manage(args: argparse.Namespace) -> int:
     from app import repositories as repo
     from app.db import connect, init_db, transaction
-    from app.schemas import validate_iban_pl, validate_nip
+    from app.schemas import (
+        validate_address,
+        validate_iban_pl,
+        validate_nip,
+        validate_single_line,
+        validate_username,
+    )
     from app.security.passwords import hash_password
 
     settings = get_settings()
@@ -92,24 +102,27 @@ def _manage(args: argparse.Namespace) -> int:
         if args.command == "create-company":
             company_id = str(uuid.uuid4())
             with transaction(conn):
+                # The same validators as the API: data typed into the CLI ends up on invoices.
                 repo.create_company(
                     conn,
                     company_id=company_id,
-                    name=args.name.strip(),
+                    name=validate_single_line(args.name),
                     nip=validate_nip(args.nip),
-                    address="\n".join(line.strip() for line in args.address_line),
+                    address=validate_address("\n".join(line.strip() for line in args.address_line)),
                     bank_account=validate_iban_pl(args.bank_account) if args.bank_account else None,
                 )
             print(f"Company created: {company_id}")
         elif args.command == "create-user":
+            username = validate_username(args.username)
+            full_name = validate_single_line(args.full_name)
             password = _read_password(args.password_stdin)
             user_id = str(uuid.uuid4())
             with transaction(conn):
                 repo.create_user(
                     conn,
                     user_id=user_id,
-                    username=args.username,
-                    full_name=args.full_name,
+                    username=username,
+                    full_name=full_name,
                     password_hash=hash_password(password),
                 )
             print(f"User created: {user_id}")
@@ -161,13 +174,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Every file this process creates - database, WAL/SHM files, PDFs - is owner-only (0600),
+    # whichever command created it first (serve or a management command).
+    os.umask(0o077)
     args = build_parser().parse_args(argv)
     command = args.command or "serve"
     if command == "serve":
         return _serve()
     if command == "healthcheck":
         return _healthcheck()
-    return _manage(args)
+    try:
+        return _manage(args)
+    except ValueError as exc:  # validation errors: a clear message instead of a traceback
+        raise SystemExit(f"Invalid input: {exc}") from None
+    except sqlite3.IntegrityError:
+        raise SystemExit("Record already exists (duplicate username or NIP)") from None
 
 
 if __name__ == "__main__":

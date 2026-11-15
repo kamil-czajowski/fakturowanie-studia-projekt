@@ -33,10 +33,11 @@ lock: ## Regenerate requirements*.txt (pinned + SHA-256 hashes) from *.in
 	$(BIN)/pip-compile --generate-hashes --strip-extras --no-emit-index-url -o requirements-dev.txt requirements-dev.in
 
 secrets: ## Generate local secrets in ./secrets (git-ignored)
-	@mkdir -p secrets
+	@install -d -m 700 secrets  # other local users cannot reach the files
 	@test -s secrets/invoice_jwt_secret || $(PYTHON) -c "import secrets; print(secrets.token_urlsafe(48), end='')" > secrets/invoice_jwt_secret
 	@test -s secrets/invoice_demo_password || $(PYTHON) -c "import secrets; print(secrets.token_urlsafe(18), end='')" > secrets/invoice_demo_password
-	@chmod 644 secrets/invoice_*  # the container user (UID 65532) must read the bind-mounted files
+	@chmod 700 secrets
+	@chmod 644 secrets/invoice_*  # compose bind-mounts each file; the container user (UID 65532) must read it
 	@echo "Demo users: anna, bartek, celina | password: $$(cat secrets/invoice_demo_password)"
 
 dev: secrets ## Run the secure API with Swagger UI on http://127.0.0.1:8000/docs
@@ -56,10 +57,11 @@ test: ## Functional + security regression tests with coverage gate
 test-mvp: ## Prove that the Phase 1 MVP works functionally
 	$(BIN)/pytest phase1-vulnerable -q -W ignore
 
-lint: ## Ruff (lint + format) and mypy --strict
-	$(BIN)/ruff check app tests redteam
-	$(BIN)/ruff format --check app tests redteam
+lint: ## Ruff (lint + format), mypy --strict, Trojan Source guard
+	$(BIN)/ruff check app tests redteam tools
+	$(BIN)/ruff format --check app tests redteam tools
 	$(BIN)/mypy
+	$(BIN)/python tools/check_invisible_chars.py
 
 sast: ## SAST of the secure code: Bandit + Semgrep (OWASP Top 10 rules)
 	@mkdir -p $(REPORTS)

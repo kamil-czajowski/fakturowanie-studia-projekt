@@ -83,7 +83,7 @@ przeoczony przez model i wykryty dopiero przez narzędzie, test lub przegląd cz
 
 | # | Problem | Kto wykrył | Skutek bez weryfikacji |
 |---|---|---|---|
-| 1 | **Trojan Source** — lista zakazanych znaków bidi zapisana w pliku dosłownymi, niewidocznymi znakami sterującymi zamiast sekwencji `‮` | Bandit B613 | plik źródłowy z niewidocznymi znakami zmieniającymi kierunek tekstu |
+| 1 | **Trojan Source** — lista zakazanych znaków bidi zapisana w pliku dosłownymi, niewidocznymi znakami sterującymi zamiast sekwencji `\u202e` | Bandit B613 | plik źródłowy z niewidocznymi znakami zmieniającymi kierunek tekstu |
 | 2 | Wiedza modelu sprzed wydań bibliotek: Starlette 1.x zaleca `httpx2`, fpdf2 2.9 ma nową politykę `ResourceAccessPolicy`, akcje GitHuba w wersjach v4–v7 | lektura źródeł bibliotek i `action.yml` pod przypiętym SHA | błędne parametry akcji, przestarzała analiza SSRF |
 | 3 | **Kompromitacja `trivy-action` (marzec 2026)** — model nie znał incydentu | wyszukanie aktualnych advisory (GHSA-69fq-xp46-6x23) | pipeline uruchamiałby akcję, której tagi przepisano na złośliwy kod |
 | 4 | Błąd renderowania tabel PDF — fpdf2 dziedziczy bieżący kolor wypełnienia jako tło komórek | przegląd wizualny wygenerowanego PDF | ciemnoniebieskie wiersze tabeli |
@@ -94,6 +94,9 @@ przeoczony przez model i wykryty dopiero przez narzędzie, test lub przegląd cz
 | 9 | SAST (Semgrep) nie wykrył SQL injection ani żadnej luki autoryzacyjnej w MVP | porównanie z przeglądem Red Teamera i atakiem dynamicznym | fałszywe poczucie bezpieczeństwa „bo skaner jest zielony” |
 | 10 | Gitleaks w kontenerze zwrócił „no leaks found” po przeskanowaniu **0 commitów** — git odrzucił zamontowane repozytorium („dubious ownership”) | przeczytanie pełnego wyjścia narzędzia | zielona bramka, która niczego nie sprawdziła; poprawka: `safe.directory` i asercja w CI, że przeskanowano więcej niż 0 commitów |
 | 11 | Pipeline kierował wyjście skanerów przez `tee` przy domyślnej powłoce Actions (`bash -e` bez `pipefail`) — niepowodzenie bramki DAST zostałoby zamaskowane | przegląd semantyki powłoki w GitHub Actions | atak skuteczny wobec obrazu nie zatrzymałby pipeline'u; poprawka: `defaults.run.shell: bash` (`-eo pipefail`) |
+| 12 | Test kontenera w CI: przy `--read-only` brakowało wolumenu `/data`, a katalog sekretów miał prawa `700` (nieczytelny dla UID 65532). Docker Desktop na macOS maskował oba problemy | odtworzenie kroku CI 1:1 przed uruchomieniem na runnerze Linux | kontener nie wstałby w CI; poprawka: wolumen `/data`, katalog sekretów `755` |
+| 13 | **Klasa DoS przeoczona przez autora i skanery**: zalew błędów walidacji przy logowaniu, Argon2 64 MiB × równoległe logowania, slowloris przy `limit_concurrency`, kosztowny progresywny JPEG, podmiana `{nb}` w PDF, okno odwołania tokenu | niezależny przegląd przez osobnego agenta bez dostępu do ustaleń autora (każde znalezisko odtworzone przez zespół) | restart kontenera (OOM) po kilku żądaniach, rozjazd dokumentu księgowego z danymi; poprawki i testy w `tests/test_resilience.py` |
+| 14 | Znaki RLO i U+2028 trafiły dosłownie do testów i dokumentacji (jak w punkcie 1) — a własny skan pomocniczy ich nie widział, bo dzielił tekst metodą `splitlines()`, która traktuje U+2028 jako koniec linii | nowa bramka `tools/check_invisible_chars.py` w CI i pre-commit | niewidoczne znaki w repozytorium mimo „zielonego” skanu |
 
 **Wniosek:** AI przyspiesza każdą fazę, ale bez warstwy weryfikacji (testy, kilka
 komplementarnych skanerów, atak dynamiczny, przegląd człowieka) wprowadza błędy z tą samą

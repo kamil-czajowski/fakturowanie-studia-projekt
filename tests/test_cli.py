@@ -69,8 +69,36 @@ def test_short_passwords_are_refused(cli_env, monkeypatch) -> None:
 
 
 def test_invalid_company_data_is_refused(cli_env) -> None:
-    with pytest.raises(ValueError, match="NIP"):
+    with pytest.raises(SystemExit, match="NIP"):
         cli.main(["create-company", "--name", "X", "--nip", "1234567890", "--address-line", "Y"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["create-user", "--username", "evil\u202euser", "--full-name", "Eve", "--password-stdin"],
+        ["create-user", "--username", "x", "--full-name", "Eve", "--password-stdin"],
+        ["create-user", "--username", "eve", "--full-name", "Eve\nAdmin", "--password-stdin"],
+        ["create-company", "--name", "Firma\u202eAZ", "--nip", "1234563218", "--address-line", "Y"],
+        ["create-company", "--name", "Firma", "--nip", "1234563218", "--address-line", "ul. \x1b[31mX"],
+    ],
+)
+def test_cli_applies_the_same_text_rules_as_the_api(cli_env, monkeypatch, argv) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(CLI_PASSWORD + "\n"))
+    with pytest.raises(SystemExit, match="Invalid input"):
+        cli.main(argv)
+
+
+def test_duplicate_records_give_a_clear_error(cli_env) -> None:
+    args = ["create-company", "--name", "Dup", "--nip", "1234563218", "--address-line", "Y"]
+    assert cli.main(args) == 0
+    with pytest.raises(SystemExit, match="already exists"):
+        cli.main(args)
+
+
+def test_management_commands_create_owner_only_files(cli_env, tmp_path) -> None:
+    assert cli.main(["init-db"]) == 0
+    assert (tmp_path / "cli.db").stat().st_mode & 0o777 == 0o600
 
 
 def test_assign_unknown_user_fails(cli_env) -> None:

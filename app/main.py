@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
 from datetime import timedelta
@@ -29,6 +30,8 @@ from app.services.pdf import InvoicePdfRenderer
 from app.services.storage import InvoiceStorage
 
 logger = logging.getLogger("invoice.app")
+
+LOGO_UPLOAD_PATH = re.compile(r"/api/v1/companies/[^/]+/logo")
 
 DESCRIPTION = """
 Mikroserwis księgowy generujący i przechowujący faktury VAT (PDF).
@@ -86,6 +89,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.write_limiter = SlidingWindowRateLimiter(
         max_events=settings.write_max_per_minute, window_seconds=60
     )
+    app.state.logo_limiter = SlidingWindowRateLimiter(
+        max_events=settings.logo_uploads_per_minute, window_seconds=60
+    )
 
     install_error_handlers(app)
     for router in (health.router, auth.router, companies.router, invoices.router):
@@ -104,7 +110,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             expose_headers=["X-Request-ID", "Content-Disposition", "Location"],
             max_age=600,
         )
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_bytes=settings.max_request_bytes,
+        # multipart upload = file (max_logo_bytes) + boundaries and part headers
+        overrides=[("PUT", LOGO_UPLOAD_PATH, settings.max_logo_bytes + 64 * 1024)],
+    )
     app.add_middleware(
         SecurityHeadersMiddleware, hsts=settings.hsts_enabled, docs_enabled=settings.docs_enabled
     )
