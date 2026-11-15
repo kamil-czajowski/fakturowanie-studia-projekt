@@ -1,0 +1,109 @@
+# Invoice Service - developer and security workflow.  `make help` lists all targets.
+SHELL := /bin/bash
+PYTHON ?= python3
+VENV := .venv
+BIN := $(VENV)/bin
+IMAGE ?= invoice-service:local
+REPORTS := reports
+
+# Security tooling runs in containers pinned by digest (same images as in CI).
+SEMGREP_IMAGE := semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+TRIVY_IMAGE := ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+HADOLINT_IMAGE := ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+
+# Local runs read secrets from ./secrets (same file-based mechanism as Docker secrets).
+LOCAL_ENV := INVOICE_SECRETS_DIR=secrets INVOICE_DATABASE_PATH=var/invoices.db \
+	INVOICE_STORAGE_DIR=var/invoices INVOICE_SEED_DEMO_DATA=true
+
+.DEFAULT_GOAL := help
+.PHONY: help install lock secrets dev run vuln-run test test-mvp lint sast sast-mvp sca secret-scan \
+	docker-build docker-scan iac-scan scan compose-up compose-down redteam clean
+
+help: ## Show available targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+install: ## Create .venv and install hash-pinned dependencies
+	$(PYTHON) -m venv $(VENV)
+	$(BIN)/pip install --require-hashes -r requirements-dev.txt
+
+lock: ## Regenerate requirements*.txt (pinned + SHA-256 hashes) from *.in
+	$(BIN)/pip install pip-tools
+	$(BIN)/pip-compile --generate-hashes --strip-extras --no-emit-index-url -o requirements.txt requirements.in
+	$(BIN)/pip-compile --generate-hashes --strip-extras --no-emit-index-url -o requirements-dev.txt requirements-dev.in
+
+secrets: ## Generate local secrets in ./secrets (git-ignored)
+	@mkdir -p secrets
+	@test -s secrets/invoice_jwt_secret || $(PYTHON) -c "import secrets; print(secrets.token_urlsafe(48), end='')" > secrets/invoice_jwt_secret
+	@test -s secrets/invoice_demo_password || $(PYTHON) -c "import secrets; print(secrets.token_urlsafe(18), end='')" > secrets/invoice_demo_password
+	@chmod 644 secrets/invoice_*  # the container user (UID 65532) must read the bind-mounted files
+	@echo "Demo users: anna, bartek, celina | password: $$(cat secrets/invoice_demo_password)"
+
+dev: secrets ## Run the secure API with Swagger UI on http://127.0.0.1:8000/docs
+	@mkdir -p var
+	$(LOCAL_ENV) INVOICE_APP_ENV=development $(BIN)/python -m app
+
+run: secrets ## Run the secure API production-like (staging) on http://127.0.0.1:8000
+	@mkdir -p var
+	$(LOCAL_ENV) INVOICE_APP_ENV=staging $(BIN)/python -m app
+
+vuln-run: ## Run the INTENTIONALLY VULNERABLE Phase 1 MVP on http://127.0.0.1:8001
+	$(BIN)/uvicorn invoice_mvp:app --app-dir phase1-vulnerable --host 127.0.0.1 --port 8001
+
+test: ## Functional + security regression tests with coverage gate
+	$(BIN)/pytest --cov --cov-report=term-missing
+
+test-mvp: ## Prove that the Phase 1 MVP works functionally
+	$(BIN)/pytest phase1-vulnerable -q -W ignore
+
+lint: ## Ruff (lint + format) and mypy --strict
+	$(BIN)/ruff check app tests redteam
+	$(BIN)/ruff format --check app tests redteam
+	$(BIN)/mypy
+
+sast: ## SAST of the secure code: Bandit + Semgrep (OWASP Top 10 rules)
+	@mkdir -p $(REPORTS)
+	$(BIN)/bandit -c pyproject.toml -r app
+	docker run --rm -v "$(CURDIR):/src:ro" -w /src $(SEMGREP_IMAGE) semgrep scan --metrics=off --error \
+		--config p/python --config p/owasp-top-ten --config p/security-audit --config p/jwt --config p/secrets app
+
+sast-mvp: ## SAST of the Phase 1 MVP (expected to report findings)
+	-$(BIN)/bandit -r phase1-vulnerable/invoice_mvp.py
+	-docker run --rm -v "$(CURDIR):/src:ro" -w /src $(SEMGREP_IMAGE) semgrep scan --metrics=off \
+		--config p/python --config p/owasp-top-ten --config p/security-audit --config p/jwt phase1-vulnerable
+
+sca: ## Dependency audit (known CVEs) of the hash-pinned lock file
+	$(BIN)/pip-audit --strict --disable-pip --no-deps --require-hashes -r requirements.txt
+
+secret-scan: ## Gitleaks over the whole git history
+	docker run --rm -v "$(CURDIR):/repo:ro" $(GITLEAKS_IMAGE) git --redact --no-banner --verbose /repo
+
+docker-build: ## Build the hardened image
+	docker build --build-arg VERSION=$$(git describe --always --dirty) --build-arg VCS_REF=$$(git rev-parse HEAD) -t $(IMAGE) .
+
+docker-scan: docker-build ## Trivy image scan (fails on fixable HIGH/CRITICAL)
+	@mkdir -p $(REPORTS)
+	docker save $(IMAGE) -o $(REPORTS)/image.tar
+	docker run --rm -v "$(CURDIR)/$(REPORTS):/work" $(TRIVY_IMAGE) image --input /work/image.tar \
+		--scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+	@rm -f $(REPORTS)/image.tar
+
+iac-scan: ## Misconfiguration scan: Hadolint + Trivy config (Dockerfile, compose, workflows)
+	docker run --rm -i $(HADOLINT_IMAGE) hadolint - < Dockerfile
+	docker run --rm -v "$(CURDIR):/src:ro" $(TRIVY_IMAGE) config --exit-code 1 --severity MEDIUM,HIGH,CRITICAL /src
+
+scan: lint sast sca secret-scan iac-scan docker-scan ## Everything the CI pipeline gates on
+
+compose-up: secrets ## Start the hardened container (read-only, non-root, no capabilities)
+	docker compose up --build -d
+	@echo "API: http://127.0.0.1:8000  (docker compose logs -f api)"
+
+compose-down: ## Stop the container (keeps the data volume)
+	docker compose down
+
+redteam: ## Run the attack suite against MVP (:8001) and the secure API (:8000)
+	INVOICE_DEMO_PASSWORD="$$(cat secrets/invoice_demo_password)" $(BIN)/python redteam/attack_demo.py
+
+clean: ## Remove local runtime data, caches and reports
+	rm -rf var $(REPORTS) .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov
+	rm -rf phase1-vulnerable/invoices.db phase1-vulnerable/storage

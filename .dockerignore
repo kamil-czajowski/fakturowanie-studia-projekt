@@ -1,0 +1,7 @@
+# Allow-list: only what the image needs is sent to the build context.
+# Keeps secrets (.env, secrets/), git history, tests and the vulnerable MVP out of the image.
+*
+!app/
+!requirements.txt
+**/__pycache__
+**/*.py[cod]

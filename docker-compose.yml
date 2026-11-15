@@ -1,0 +1,50 @@
+# Local, production-like run of the hardened image:  make secrets && docker compose up --build
+# Mirrors the runtime controls of the cloud deployment (docs/RAPORT.md, section Ops).
+name: invoice-service
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        VERSION: local
+    image: invoice-service:local
+    # --- least privilege -----------------------------------------------------------
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    # --- configuration & secrets (secrets are files, not environment variables) ----
+    environment:
+      INVOICE_APP_ENV: staging
+      INVOICE_SEED_DEMO_DATA: "true"
+      INVOICE_LOG_LEVEL: INFO
+    secrets:
+      - invoice_jwt_secret
+      - invoice_demo_password
+    volumes:
+      - invoice-data:/data
+    # Published on the loopback interface only - not reachable from the LAN.
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+secrets:
+  invoice_jwt_secret:
+    file: ./secrets/invoice_jwt_secret
+  invoice_demo_password:
+    file: ./secrets/invoice_demo_password
+
+volumes:
+  invoice-data:

@@ -1,0 +1,356 @@
+# DevSecOps pipeline - Invoice Service (Faza 3 / OPS)
+#
+#   test ────┐
+#   sast ────┤
+#   secrets ─┼──► build-image ──► publish (main only)
+#   sca-iac ─┘    (Trivy image gate, SBOM, hardened-container run + red-team DAST)
+#   mvp-baseline  (report only: what SAST finds in the Phase 1 MVP)
+#
+# Supply-chain rules applied to the pipeline itself:
+#   * every action is pinned to a full commit SHA - tags are mutable (in March 2026 the
+#     trivy-action and setup-trivy tags were rewritten to a credential stealer,
+#     GHSA-69fq-xp46-6x23), so this pipeline does not use those actions at all;
+#   * scanners run from container images pinned by digest;
+#   * the GITHUB_TOKEN is read-only by default, write scopes are granted per job;
+#   * checkout never persists credentials, no secrets are needed to build a pull request.
+
+name: DevSecOps
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1" # weekly re-scan: new CVEs are published for unchanged code and images
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devsecops-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  SEMGREP_IMAGE: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  HADOLINT_IMAGE: ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
+  SEMGREP_RULES: --config p/python --config p/owasp-top-ten --config p/security-audit --config p/jwt --config p/secrets
+
+jobs:
+  # ------------------------------------------------------------------ code quality ---
+  test:
+    name: "Testy: lint, typy, testy funkcjonalne i bezpieczeństwa"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies (hash-verified)
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Ruff - lint and format
+        run: |
+          ruff check app tests redteam
+          ruff format --check app tests redteam
+
+      - name: Mypy - strict typing
+        run: mypy
+
+      - name: Pytest - functional and security regression tests (coverage gate 90%)
+        run: pytest --cov --cov-report=term --cov-report=xml:reports/coverage.xml --junitxml=reports/junit.xml
+
+      - name: Phase 1 MVP smoke test (proof that the AI draft works)
+        run: pytest phase1-vulnerable -q -W ignore -p no:cacheprovider
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: reports/
+          retention-days: 14
+
+  # -------------------------------------------------------------------------- SAST ---
+  sast:
+    name: "SAST: Semgrep + Bandit"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # SARIF upload (used only when the repository is public)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Semgrep - OWASP Top 10, Python, JWT, secrets rules (blocking)
+        run: |
+          mkdir -p reports
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --metrics=off --error --sarif-output=reports/semgrep.sarif $SEMGREP_RULES app
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Bandit (blocking)
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          bandit -c pyproject.toml -r app -f json -o reports/bandit.json || true
+          bandit -c pyproject.toml -r app
+
+      - name: Upload SARIF to code scanning (public repositories only)
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/semgrep.sarif
+          category: semgrep
+
+      - name: Upload SAST reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sast-reports
+          path: reports/
+          retention-days: 14
+
+  # ------------------------------------------------------------------------ secrets ---
+  secrets:
+    name: "Sekrety: Gitleaks (cała historia git)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Gitleaks
+        run: |
+          mkdir -p reports
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --no-banner --verbose --exit-code 1 \
+            --report-format sarif --report-path /repo/reports/gitleaks.sarif
+
+      - name: Upload Gitleaks report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitleaks-report
+          path: reports/
+          retention-days: 14
+
+  # --------------------------------------------------------------------- SCA + IaC ---
+  sca-iac:
+    name: "SCA + IaC: pip-audit, Trivy fs, Hadolint, zizmor"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: pip-audit - known vulnerabilities in the locked dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          pip-audit --strict --disable-pip --no-deps --require-hashes -r requirements.txt
+
+      - name: Trivy fs - dependencies, secrets and Dockerfile misconfigurations
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" fs --no-progress \
+            --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 \
+            --skip-dirs /src/phase1-vulnerable /src
+
+      - name: Hadolint - Dockerfile best practices
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < Dockerfile
+
+      - name: zizmor - security audit of the GitHub Actions workflows
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "$ZIZMOR_IMAGE" --offline --min-severity medium /src/.github/workflows
+
+  # ------------------------------------------------- informative: Phase 1 baseline ---
+  mvp-baseline:
+    name: "Faza 1: SAST bazowy MVP (raport, nieblokujący)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Semgrep on the intentionally vulnerable MVP
+        run: |
+          mkdir -p reports
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --metrics=off --json-output=reports/semgrep-mvp.json $SEMGREP_RULES phase1-vulnerable
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Bandit on the intentionally vulnerable MVP
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          bandit -r phase1-vulnerable/invoice_mvp.py -f json -o reports/bandit-mvp.json || true
+          bandit -r phase1-vulnerable/invoice_mvp.py || true
+
+      - name: Upload baseline reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mvp-baseline-reports
+          path: reports/
+          retention-days: 14
+
+  # ----------------------------------------------------------------- build + scan ---
+  build-image:
+    name: "Obraz: build, Trivy, SBOM, test utwardzonego kontenera (DAST)"
+    needs: [test, sast, secrets, sca-iac] # the image is built only after every scan passed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image (local, not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          provenance: false
+          tags: invoice-service:ci
+          build-args: |
+            VERSION=${{ github.sha }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy image scan - gate on fixable HIGH/CRITICAL, full report and SBOM as artifacts
+        run: |
+          mkdir -p reports
+          docker save invoice-service:ci -o reports/image.tar
+          docker run --rm -v "$PWD/reports:/work" "$TRIVY_IMAGE" image --input /work/image.tar --no-progress \
+            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          docker run --rm -v "$PWD/reports:/work" "$TRIVY_IMAGE" image --input /work/image.tar --no-progress \
+            --scanners vuln --format table --output /work/trivy-image-full.txt
+          docker run --rm -v "$PWD/reports:/work" "$TRIVY_IMAGE" image --input /work/image.tar --no-progress \
+            --format cyclonedx --output /work/sbom.cdx.json
+          rm -f reports/image.tar
+
+      - name: Run the hardened container (read-only, non-root, no capabilities)
+        run: |
+          install -d -m 700 ci-secrets
+          python3 -c "import secrets; print(secrets.token_urlsafe(48), end='')" > ci-secrets/invoice_jwt_secret
+          python3 -c "import secrets; print(secrets.token_urlsafe(18), end='')" > ci-secrets/invoice_demo_password
+          chmod 644 ci-secrets/invoice_*
+          docker run -d --name api --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --user 65532:65532 --tmpfs /tmp:size=16m,noexec,nosuid,nodev --pids-limit 128 --memory 512m \
+            -e INVOICE_APP_ENV=staging -e INVOICE_SEED_DEMO_DATA=true \
+            -v "$PWD/ci-secrets:/run/secrets:ro" -p 127.0.0.1:8000:8000 invoice-service:ci
+          for _ in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' api)" = "healthy" ] && break
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}}' api | grep -qx healthy
+
+      - name: DAST - red-team attack suite must be fully blocked
+        run: |
+          INVOICE_DEMO_PASSWORD="$(cat ci-secrets/invoice_demo_password)" \
+            python3 redteam/attack_demo.py --only secure --strict | tee reports/redteam.txt
+
+      - name: Container logs
+        if: always()
+        run: docker logs api > reports/container.log 2>&1 || true
+
+      - name: Upload image reports (SBOM, Trivy, red team)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-reports
+          path: reports/
+          retention-days: 30
+
+  # ---------------------------------------------------------------------- publish ---
+  publish:
+    name: "Publikacja: GHCR + atestacje SBOM i provenance"
+    needs: build-image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # push the scanned image to GitHub Container Registry
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest
+
+      - name: Build and push (layers reused from the scanned build cache)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ github.sha }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha
+          provenance: mode=max
+          sbom: true
