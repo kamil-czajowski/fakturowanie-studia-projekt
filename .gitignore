@@ -6,10 +6,30 @@
 .vscode/
 *.swp
 
-# Zmienne środowiskowe i sekrety
+# Zmienne środowiskowe i sekrety (nigdy nie trafiają do repozytorium)
 .env
 .env.*
 !.env.example
+secrets/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Dane uruchomieniowe (bazy, wygenerowane faktury) i raporty skanerów
+var/
+reports/
+*.db
+*.db-wal
+*.db-shm
+phase1-vulnerable/storage/
 
 # Logi
 *.log

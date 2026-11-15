@@ -1,0 +1,8 @@
+# Runtime dependencies (top level). Lock file: requirements.txt (make lock).
+fastapi
+uvicorn
+pydantic-settings
+pyjwt
+argon2-cffi
+fpdf2
+python-multipart

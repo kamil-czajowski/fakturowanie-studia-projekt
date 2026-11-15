@@ -1,0 +1,10 @@
+# Development, test and security tooling. Lock file: requirements-dev.txt (make lock).
+-r requirements.in
+pytest
+pytest-cov
+httpx2
+pypdf
+ruff
+mypy
+bandit
+pip-audit

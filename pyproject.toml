@@ -1,0 +1,64 @@
+[project]
+name = "invoice-service"
+version = "1.0.0"
+description = "Bezpieczny mikroserwis do generowania faktur VAT - projekt AI-Driven DevSecOps"
+readme = "README.md"
+requires-python = ">=3.13"
+
+# Runtime dependencies are pinned with hashes in requirements.txt (generated from
+# requirements.in with pip-compile --generate-hashes).
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+extend-exclude = ["phase1-vulnerable"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",  # pycodestyle / pyflakes
+    "I",            # import order
+    "B",            # bugbear
+    "S",            # flake8-bandit (security)
+    "UP",           # pyupgrade
+    "SIM",          # simplifications
+    "RUF",          # ruff-specific
+    "N",            # naming
+    "PT",           # pytest style
+]
+ignore = ["RUF001", "RUF002", "RUF003"]  # Polish text legitimately uses non-ASCII letters
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108"]
+"redteam/**" = ["S105", "S106", "S310", "T201"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = ["error::DeprecationWarning:app.*"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 90
+exclude_also = ["if __name__ == .__main__.:"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["app"]
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["fpdf.*"]
+ignore_missing_imports = true
+
+[tool.bandit]
+exclude_dirs = ["tests", "phase1-vulnerable", "redteam", ".venv"]
