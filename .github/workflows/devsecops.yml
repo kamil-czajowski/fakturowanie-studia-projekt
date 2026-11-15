@@ -31,6 +31,12 @@ concurrency:
   group: devsecops-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    # An explicit "bash" makes GitHub run `bash -eo pipefail`, so `scanner | tee report`
+    # still fails the step when the scanner fails (the implicit default has no pipefail).
+    shell: bash
+
 env:
   PYTHON_VERSION: "3.13"
   SEMGREP_IMAGE: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
@@ -145,11 +151,16 @@ jobs:
           fetch-depth: 0
 
       - name: Gitleaks
+        # safe.directory: without it git inside the container may refuse the mounted repository
+        # ("dubious ownership") and Gitleaks reports "0 commits scanned" - a silent false pass.
         run: |
           mkdir -p reports
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
             git /repo --redact --no-banner --verbose --exit-code 1 \
-            --report-format sarif --report-path /repo/reports/gitleaks.sarif
+            --report-format sarif --report-path /repo/reports/gitleaks.sarif 2>&1 | tee reports/gitleaks.log
+          grep -Eq "[1-9][0-9]* commits scanned" reports/gitleaks.log
 
       - name: Upload Gitleaks report
         if: always()

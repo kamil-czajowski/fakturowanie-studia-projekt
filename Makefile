@@ -76,7 +76,9 @@ sca: ## Dependency audit (known CVEs) of the hash-pinned lock file
 	$(BIN)/pip-audit --strict --disable-pip --no-deps --require-hashes -r requirements.txt
 
 secret-scan: ## Gitleaks over the whole git history
-	docker run --rm -v "$(CURDIR):/repo:ro" $(GITLEAKS_IMAGE) git --redact --no-banner --verbose /repo
+	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e GIT_CONFIG_COUNT=1 \
+		-e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+		-v "$(CURDIR):/repo:ro" $(GITLEAKS_IMAGE) git /repo --redact --no-banner --verbose
 
 docker-build: ## Build the hardened image
 	docker build --build-arg VERSION=$$(git describe --always --dirty) --build-arg VCS_REF=$$(git rev-parse HEAD) -t $(IMAGE) .

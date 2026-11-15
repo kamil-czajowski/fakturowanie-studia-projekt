@@ -92,6 +92,8 @@ przeoczony przez model i wykryty dopiero przez narzędzie, test lub przegląd cz
 | 7 | Testy uznające `/OpenAction` w PDF za aktywną treść (to tylko domyślny widok strony) oraz tekst rozbity zawijaniem wierszy | analiza struktury PDF (pypdf) | zbyt naiwne asercje bezpieczeństwa |
 | 8 | Fikcyjne dane demonstracyjne: jeden z wymyślonych NIP-ów miał poprawną sumę kontrolną i mógł należeć do realnej firmy | sprawdzenie sumy kontrolnej | dane realnego podmiotu w materiałach projektu |
 | 9 | SAST (Semgrep) nie wykrył SQL injection ani żadnej luki autoryzacyjnej w MVP | porównanie z przeglądem Red Teamera i atakiem dynamicznym | fałszywe poczucie bezpieczeństwa „bo skaner jest zielony” |
+| 10 | Gitleaks w kontenerze zwrócił „no leaks found” po przeskanowaniu **0 commitów** — git odrzucił zamontowane repozytorium („dubious ownership”) | przeczytanie pełnego wyjścia narzędzia | zielona bramka, która niczego nie sprawdziła; poprawka: `safe.directory` i asercja w CI, że przeskanowano więcej niż 0 commitów |
+| 11 | Pipeline kierował wyjście skanerów przez `tee` przy domyślnej powłoce Actions (`bash -e` bez `pipefail`) — niepowodzenie bramki DAST zostałoby zamaskowane | przegląd semantyki powłoki w GitHub Actions | atak skuteczny wobec obrazu nie zatrzymałby pipeline'u; poprawka: `defaults.run.shell: bash` (`-eo pipefail`) |
 
 **Wniosek:** AI przyspiesza każdą fazę, ale bez warstwy weryfikacji (testy, kilka
 komplementarnych skanerów, atak dynamiczny, przegląd człowieka) wprowadza błędy z tą samą
