@@ -286,14 +286,18 @@ jobs:
 
       - name: Run the hardened container (read-only, non-root, no capabilities)
         run: |
-          install -d -m 700 ci-secrets
+          # Throwaway secrets for this run only. Readable by the container user (UID 65532),
+          # which does not own the bind-mounted files on the runner.
+          install -d -m 755 ci-secrets
           python3 -c "import secrets; print(secrets.token_urlsafe(48), end='')" > ci-secrets/invoice_jwt_secret
           python3 -c "import secrets; print(secrets.token_urlsafe(18), end='')" > ci-secrets/invoice_demo_password
           chmod 644 ci-secrets/invoice_*
+          # Read-only root filesystem: only the /data volume and the /tmp tmpfs are writable.
           docker run -d --name api --read-only --cap-drop ALL --security-opt no-new-privileges:true \
             --user 65532:65532 --tmpfs /tmp:size=16m,noexec,nosuid,nodev --pids-limit 128 --memory 512m \
             -e INVOICE_APP_ENV=staging -e INVOICE_SEED_DEMO_DATA=true \
-            -v "$PWD/ci-secrets:/run/secrets:ro" -p 127.0.0.1:8000:8000 invoice-service:ci
+            -v invoice-ci-data:/data -v "$PWD/ci-secrets:/run/secrets:ro" \
+            -p 127.0.0.1:8000:8000 invoice-service:ci
           for _ in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' api)" = "healthy" ] && break
             sleep 2
