@@ -52,7 +52,7 @@ AI były weryfikowane i jakie błędy AI wyłapały narzędzia i testy. Zasada p
 > generyczne błędy, logi zdarzeń bezpieczeństwa, kwoty w Decimal. Do każdej luki dołącz
 > test regresyjny, który odtwarza atak.
 
-**Weryfikacja:** Semgrep i Bandit na nowym kodzie, 183 testy, skrypt
+**Weryfikacja:** Semgrep i Bandit na nowym kodzie, 183 testy (206 po niezależnym przeglądzie — punkt 13 poniżej), skrypt
 [`redteam/attack_demo.py`](../redteam/attack_demo.py) atakujący obie wersje.
 
 ---

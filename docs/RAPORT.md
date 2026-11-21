@@ -6,10 +6,10 @@
 |---|---|
 | **Przedmiot** | Cyberbezpieczeństwo — projekt „AI-Driven DevSecOps” (metoda projektowa) |
 | **Scenariusz** | 2 — System Bilingowy (Invoice Generator) |
-| **Zespół** | _uzupełnij: imiona i nazwiska członków zespołu_ |
+| **Zespół** | Kamil Czajowski, Mateusz Niejadlik, Maciej Sołowij, Krzysztof Sypniewski |
 | **Repozytorium** | ten katalog: kod, `Dockerfile`, pipeline `.github/workflows/devsecops.yml`, dokumentacja `docs/` |
 | **Narzędzie AI** | Claude (Anthropic) w rolach Dev, Red Team (Sec) i Cloud Engineer (Ops) — dziennik: [ai-workflow.md](ai-workflow.md) |
-| **Stan na** | 14.11.2026 |
+| **Stan na** | 21.11.2026 |
 
 ---
 
@@ -70,7 +70,7 @@ stawkach VAT, oraz **PDF-y** przechowywane po stronie serwera.
 | Faza | Rola | Wkład AI | Weryfikacja przez człowieka i narzędzia |
 |---|---|---|---|
 | 1. DEV | Programista | wygenerowanie MVP „na szybko” | testy dymne, ręczne użycie API |
-| 2. SEC | Red Teamer, inżynier bezpieczeństwa | SAST z listą OWASP Top 10, model zagrożeń, remediacja kodu | Semgrep, Bandit, 183 testy, atak dynamiczny `redteam/attack_demo.py` |
+| 2. SEC | Red Teamer, inżynier bezpieczeństwa | SAST z listą OWASP Top 10, model zagrożeń, remediacja kodu | Semgrep, Bandit, 183 testy po remediacji (206 po niezależnym przeglądzie — [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)), atak dynamiczny `redteam/attack_demo.py` |
 | 3. OPS | Inżynier chmurowy | Dockerfile, pipeline, architektura sieci | Hadolint, Trivy, zizmor, uruchomienie kontenera i test DAST w CI |
 
 Każdy wynik AI był traktowany jak kod od nieznanego współpracownika — przyjmowany
