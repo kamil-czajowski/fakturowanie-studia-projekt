@@ -481,7 +481,13 @@ odwołujący się do `@v0.x` wykonał kod atakującego. Wnioski zastosowane w pr
 | Trivy `config`, Hadolint, zizmor | 0 |
 | Trivy `image` — zależności aplikacji / sekrety | 0 / 0 |
 | Trivy `image` — podatności z dostępną poprawką | **0** (bramka przechodzi) |
-| Trivy `image` — podatności bez poprawki w pakietach Debiana | 89 HIGH, 130 MEDIUM, 58 LOW (glibc, krb5, python3.13, sqlite3) |
+| Trivy `image` — podatności bez poprawki w pakietach Debiana | 35 HIGH, 127 MEDIUM, 64 LOW (glibc, krb5, python3.13, sqlite3) — stan na 28.11.2026, Debian 13.8 |
+
+**Bramka w praktyce.** Cotygodniowy skan z 23.11.2026 zatrzymał pipeline na `main`: Debian
+opublikował poprawki krb5 (`libkrb5-3`, `libgssapi-krb5-2` i pokrewne — 56 podatności HIGH
+z dostępną poprawką), a obraz bazowy przypięty po digeście ich jeszcze nie zawierał.
+Remediacja: podbicie digestów `debian:13-slim` i `distroless/python3-debian13` w
+`Dockerfile`, ponowny skan (0 podatności z poprawką) i test DAST utwardzonego kontenera.
 
 **Akceptacja ryzyka rezydualnego.** Podatności bez poprawki dotyczą bibliotek systemowych
 Debiana 13, dla których dystrybucja nie opublikowała jeszcze łatek — nie da się ich usunąć
