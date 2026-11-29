@@ -38,7 +38,7 @@ RUN python3 -m compileall -q -j 0 /opt/venv/lib /opt/service/app \
  && install -d -m 0700 /data /data/invoices
 
 # -------------------------------------------------------------- runtime stage ---
-FROM gcr.io/distroless/python3-debian13:nonroot@sha256:6c4cb3bfa4b555429dd19541796a6ba6b30c84675b460bd0bd5072f7d5bdae71
+FROM gcr.io/distroless/python3-debian13:nonroot@sha256:72de1dda9d4c52c370e2ef2d93c28e3e1a8193c92058b7dfa42bace38a83d114
 
 ARG VERSION=dev
 ARG VCS_REF=unknown
