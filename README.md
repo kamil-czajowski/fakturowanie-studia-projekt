@@ -13,7 +13,7 @@ i architektura chmurowa (**Ops**).
 |---|---|---|
 | Ataki red team (13 scenariuszy) | ✗ 13 skutecznych | ✓ 13/13 zablokowanych |
 | Znaleziska SAST (Semgrep + Bandit) | 24 | 0 |
-| Testy | 3 dymne | 224 (funkcjonalne + regresja bezpieczeństwa), pokrycie 97% |
+| Testy | 3 dymne | 231 (funkcjonalne + regresja bezpieczeństwa), pokrycie 97% |
 | Niezależne przeglądy kodu | — | 8 + 6 znalezisk (DoS, integralność dokumentu, obraz, pipeline) — naprawione i pokryte testami |
 | Obraz kontenera | — | distroless, non-root, read-only, 0 capabilities, 0 podatności z dostępną poprawką |
 
@@ -46,7 +46,7 @@ Wymagania: Python 3.13, Docker, `make`.
 
 ```bash
 make install       # .venv + zależności weryfikowane hashami SHA-256
-make test          # 224 testy + raport pokrycia
+make test          # 231 testów + raport pokrycia
 make compose-up    # utwardzony kontener na http://127.0.0.1:8000 (dane demo)
 ```
 
@@ -77,6 +77,20 @@ make redteam       # 13 ataków × 2 wersje, tabela + dowody
 ```
 
 Wynik przykładowego uruchomienia: [docs/evidence/redteam-mvp-vs-secure.txt](docs/evidence/redteam-mvp-vs-secure.txt).
+
+### Monitoring w Grafanie i prezentacja
+
+```bash
+make monitoring-up # API + Loki + Alloy + Grafana na http://127.0.0.1:3000
+make demo-traffic  # ruch biura rachunkowego: faktury, PDF-y, przeglądanie
+make demo-attacks  # 13 ataków red team na wersję bezpieczną
+```
+
+Pulpit **„Invoice Service — bezpieczeństwo i działanie”** pokazuje stan usługi, wystawione
+i pobrane faktury (dziennik audytu) oraz wykryte i zablokowane ataki (IDOR, brute force,
+sfałszowane tokeny, złośliwe pliki, integralność PDF). Dane pochodzą wyłącznie z logów JSON
+aplikacji. Scenariusz prezentacji krok po kroku, z komendami `curl` do wystawiania
+i pobierania faktur: [docs/DEMO.md](docs/DEMO.md).
 
 ## API (wersja bezpieczna)
 
@@ -131,10 +145,12 @@ app/                    wersja bezpieczna (FastAPI)
   security/             hasła (Argon2id), JWT, rate limiting, middleware nagłówków
   services/             faktury (VAT), PDF (fpdf2), magazyn plików, walidacja obrazów
   assets/fonts/         Noto Sans (SIL OFL 1.1) — polskie znaki w PDF
-tests/                  224 testy: funkcjonalne + IDOR, SSRF, SQLi, JWT, upload, nagłówki, DoS, integralność PDF
+tests/                  231 testów: funkcjonalne + IDOR, SSRF, SQLi, JWT, upload, nagłówki, DoS, integralność PDF
 phase1-vulnerable/      MVP z Fazy 1 — celowo podatne, tylko lokalnie
 redteam/                Wirtualny Red Teamer (biblioteka standardowa, bez zależności)
 tools/                  strażnik Trojan Source (niewidoczne / dwukierunkowe znaki)
+monitoring/             Grafana (pulpit), Loki, Alloy, proxy Dockera tylko do odczytu
+demo/                   generator ruchu, przykładowa faktura i logo do prezentacji
 docs/                   raport, dziennik AI, dowody, ilustracje
 .github/                pipeline DevSecOps, Dependabot
 ```

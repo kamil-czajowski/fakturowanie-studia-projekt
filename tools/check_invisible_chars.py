@@ -17,7 +17,9 @@ import sys
 import unicodedata
 from pathlib import Path
 
-TEXT_SUFFIXES = {".py", ".md", ".txt", ".toml", ".yml", ".yaml", ".in", ".json", ".jsonl", ".cfg", ".ini", ""}
+TEXT_SUFFIXES = {
+    ".py", ".md", ".txt", ".toml", ".yml", ".yaml", ".in", ".json", ".jsonl", ".cfg", ".ini", ".alloy", "",
+}  # fmt: skip
 ALLOWED_CONTROL = {"\t", "\r"}
 
 
