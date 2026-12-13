@@ -13,13 +13,16 @@ i architektura chmurowa (**Ops**).
 |---|---|---|
 | Ataki red team (13 scenariuszy) | ✗ 13 skutecznych | ✓ 13/13 zablokowanych |
 | Znaleziska SAST (Semgrep + Bandit) | 24 | 0 |
-| Testy | 3 dymne | 224 (funkcjonalne + regresja bezpieczeństwa), pokrycie 97% |
+| Testy | 3 dymne | 260 (funkcjonalne + regresja bezpieczeństwa), pokrycie 97% |
 | Niezależne przeglądy kodu | — | 8 + 6 znalezisk (DoS, integralność dokumentu, obraz, pipeline) — naprawione i pokryte testami |
 | Obraz kontenera | — | distroless, non-root, read-only, 0 capabilities, 0 podatności z dostępną poprawką |
 
 📄 **Raport Architektoniczny DevSecOps:** [docs/RAPORT.md](docs/RAPORT.md) — sekcja Sec
 (luki z Fazy 1, wektory ataku, mechanizmy naprawy) i sekcja Ops (kontener, pipeline,
 podsieci, WAF, sekrety w chmurze).
+
+🧪 **Jak to przetestować krok po kroku:** [docs/TESTOWANIE.md](docs/TESTOWANIE.md)
+· 🏛️ **Integracja z KSeF:** [docs/KSEF.md](docs/KSEF.md)
 
 <p align="center">
   <img src="docs/img/faktura-bezpieczna.png" alt="Faktura VAT wygenerowana przez Invoice Service" width="560">
@@ -38,6 +41,8 @@ podsieci, WAF, sekrety w chmurze).
 | + | Kod z Fazy 1 (przed poprawkami, **celowo podatny**) | [`phase1-vulnerable/`](phase1-vulnerable) |
 | + | Wirtualny Red Teamer — ataki na obie wersje | [`redteam/attack_demo.py`](redteam/attack_demo.py) |
 | + | Dziennik pracy z AI (prompty, błędy AI wykryte przy weryfikacji) | [`docs/ai-workflow.md`](docs/ai-workflow.md) |
+| + | Instrukcja testowania z oczekiwanymi wynikami | [`docs/TESTOWANIE.md`](docs/TESTOWANIE.md) |
+| + | Integracja z KSeF (środowisko testowe) | [`docs/KSEF.md`](docs/KSEF.md), [`app/ksef/`](app/ksef) |
 | + | Dowody: wyniki skanów, atak, logi bezpieczeństwa | [`docs/evidence/`](docs/evidence) |
 
 ## Szybki start
@@ -46,7 +51,7 @@ Wymagania: Python 3.13, Docker, `make`.
 
 ```bash
 make install       # .venv + zależności weryfikowane hashami SHA-256
-make test          # 224 testy + raport pokrycia
+make test          # 260 testów + raport pokrycia
 make compose-up    # utwardzony kontener na http://127.0.0.1:8000 (dane demo)
 ```
 
@@ -59,6 +64,33 @@ Dokumentacja interaktywna API (Swagger) jest dostępna tylko w trybie dewelopers
 ```bash
 make dev           # http://127.0.0.1:8000/docs
 ```
+
+### Wysyłka do KSeF (środowisko testowe)
+
+Wystawioną fakturę można wysłać do publicznego środowiska **TEST** Krajowego Systemu e-Faktur
+(API 2.0, struktura FA(3)). Nie potrzeba do tego konta, tokenu ani prawdziwego NIP-u. W dwóch
+terminalach:
+
+```bash
+make dev-ksef      # API z włączonym KSeF: http://127.0.0.1:8000/docs, firmy z losowymi NIP-ami
+```
+
+```bash
+make ksef-worker   # osobny proces, który wysyła faktury z kolejki
+```
+
+1. `POST /api/v1/invoices/{id}/ksef` odkłada fakturę do kolejki.
+2. `GET /api/v1/invoices/{id}/ksef` pokazuje status, a po przyjęciu — numer KSeF i link do
+   strony Ministerstwa Finansów potwierdzającej, że faktura jest w systemie.
+3. `GET /api/v1/invoices/{id}/ksef/upo` pobiera UPO (urzędowe poświadczenie odbioru).
+
+Dokładna instrukcja: [docs/TESTOWANIE.md](docs/TESTOWANIE.md#4-wysyłka-do-ksef). To samo
+w kontenerach: `make compose-up-ksef`. Przykład przyjętej faktury:
+[FA(3)](docs/evidence/ksef-faktura-fa3.xml) i [UPO](docs/evidence/ksef-upo.xml).
+
+> ⚠️ Środowisko TEST jest publiczne: każdy może zalogować się na dowolny NIP i odczytać jego
+> faktury. Wysyłaj tam **wyłącznie dane fikcyjne**. Integracja jest domyślnie wyłączona,
+> a z `INVOICE_APP_ENV=production` aplikacja odmówi startu z włączonym KSeF TEST.
 
 ### Demo: ten sam atak na MVP i na wersję bezpieczną
 
@@ -91,6 +123,8 @@ Wynik przykładowego uruchomienia: [docs/evidence/redteam-mvp-vs-secure.txt](doc
 | `POST` | `/api/v1/invoices` | wystawienie faktury (numer, sumy i PDF liczone przez serwer) |
 | `GET` | `/api/v1/invoices/{id}` | szczegóły faktury |
 | `GET` | `/api/v1/invoices/{id}/pdf` | pobranie PDF (weryfikacja SHA-256) |
+| `POST` / `GET` | `/api/v1/invoices/{id}/ksef` | wysłanie do KSeF TEST (kolejka) / status i numer KSeF |
+| `GET` | `/api/v1/invoices/{id}/ksef/upo` | pobranie UPO |
 | `GET` | `/health`, `/ready` | sondy |
 
 Każdy obiekt jest dostępny wyłącznie dla księgowych przypisanych do firmy — cudza
@@ -101,8 +135,9 @@ bezpieczeństwa `authz.denied`.
 
 - **Izolacja firm w zapytaniach SQL** (autoryzacja obiektowa nie do „zapomnienia”), UUIDv4,
   uprawnienia zawsze z bazy, nigdy z tokenu.
-- **Brak żądań wychodzących**: logo przesyłane i przekodowywane zamiast pobierania z URL;
-  generator PDF z wyłączonym dostępem do sieci i plików.
+- **API nie wykonuje żądań wychodzących**: logo przesyłane i przekodowywane zamiast pobierania
+  z URL; generator PDF z wyłączonym dostępem do sieci i plików. Z KSeF łączy się wyłącznie
+  osobny worker — ze stałym adresem docelowym i bez dostępu do klucza JWT.
 - Argon2id, JWT z przypiętym algorytmem i obowiązkowymi claimami, rate limiting,
   statyczne zapytania parametryzowane, walidacja wejścia (Pydantic, `extra="forbid"`),
   nagłówki bezpieczeństwa, generyczne błędy, logi JSON zdarzeń bezpieczeństwa i audytu.
@@ -127,15 +162,17 @@ make lint sast sca secret-scan iac-scan docker-scan
 
 ```text
 app/                    wersja bezpieczna (FastAPI)
-  routers/              auth, companies, invoices, health
+  routers/              auth, companies, invoices, ksef, health
+  ksef/                 FA(3), szyfrowanie i podpis XAdES, klient API, worker
   security/             hasła (Argon2id), JWT, rate limiting, middleware nagłówków
   services/             faktury (VAT), PDF (fpdf2), magazyn plików, walidacja obrazów
   assets/fonts/         Noto Sans (SIL OFL 1.1) — polskie znaki w PDF
-tests/                  224 testy: funkcjonalne + IDOR, SSRF, SQLi, JWT, upload, nagłówki, DoS, integralność PDF
+  assets/ksef/          oficjalne schematy XSD FA(3)
+tests/                  260 testów: funkcjonalne + IDOR, SSRF, SQLi, JWT, upload, nagłówki, DoS, integralność PDF, KSeF
 phase1-vulnerable/      MVP z Fazy 1 — celowo podatne, tylko lokalnie
 redteam/                Wirtualny Red Teamer (biblioteka standardowa, bez zależności)
 tools/                  strażnik Trojan Source (niewidoczne / dwukierunkowe znaki)
-docs/                   raport, dziennik AI, dowody, ilustracje
+docs/                   raport, instrukcja testowania, opis KSeF, dziennik AI, dowody, ilustracje
 .github/                pipeline DevSecOps, Dependabot
 ```
 
@@ -143,3 +180,4 @@ docs/                   raport, dziennik AI, dowody, ilustracje
 
 Dane w projekcie (firmy, NIP-y, osoby, rachunki) są **fikcyjne**. Czcionki Noto Sans:
 © The Noto Project Authors, licencja [SIL Open Font License 1.1](app/assets/fonts/OFL.txt).
+Schematy FA(3): © Ministerstwo Finansów, [MIT](app/assets/ksef/LICENSE.txt).
