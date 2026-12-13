@@ -16,7 +16,7 @@ from app.config import Settings, get_settings
 from app.db import connect, init_db
 from app.errors import install_error_handlers
 from app.logging_config import configure_logging
-from app.routers import auth, companies, health, invoices
+from app.routers import auth, companies, health, invoices, ksef
 from app.security.middleware import (
     BodySizeLimitMiddleware,
     RequestContextMiddleware,
@@ -56,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     password=settings.demo_password.get_secret_value(),
                     storage=app.state.storage,
                     renderer=app.state.renderer,
+                    random_nips=settings.ksef_enabled,
                 ):
                     logger.info("demo_data_seeded")
         logger.info("startup", extra={"app_env": settings.app_env, "docs": settings.docs_enabled})
@@ -94,7 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     install_error_handlers(app)
-    for router in (health.router, auth.router, companies.router, invoices.router):
+    for router in (health.router, auth.router, companies.router, invoices.router, ksef.router):
         app.include_router(router)
 
     # Middleware order: the last one added is the outermost.

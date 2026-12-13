@@ -59,7 +59,7 @@ warn_unreachable = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["fpdf.*", "fontTools.*"]
+module = ["fpdf.*", "fontTools.*", "lxml.*"]
 ignore_missing_imports = true
 
 [tool.bandit]

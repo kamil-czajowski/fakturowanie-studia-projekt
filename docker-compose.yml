@@ -25,6 +25,8 @@ services:
       INVOICE_APP_ENV: staging
       INVOICE_SEED_DEMO_DATA: "true"
       INVOICE_LOG_LEVEL: INFO
+      # "test" lets users queue invoices for KSeF; the api itself never connects to it.
+      INVOICE_KSEF_ENV: ${INVOICE_KSEF_ENV:-disabled}
     secrets:
       - invoice_jwt_secret
       - invoice_demo_password
@@ -33,6 +35,41 @@ services:
     # Published on the loopback interface only - not reachable from the LAN.
     ports:
       - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # Sends queued invoices to the public KSeF *test* environment (make compose-up-ksef).
+  # The only component that needs Internet access: no published port, no secrets - in
+  # particular no JWT key, so taking it over does not allow logging in to the API.
+  ksef-worker:
+    profiles: [ksef]
+    image: invoice-service:local
+    command: ["ksef-worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      INVOICE_APP_ENV: staging
+      INVOICE_KSEF_ENV: test
+      INVOICE_LOG_LEVEL: INFO
+    volumes:
+      - invoice-data:/data
+    healthcheck:
+      disable: true # the image's check is for the HTTP server
     restart: unless-stopped
     logging:
       driver: json-file

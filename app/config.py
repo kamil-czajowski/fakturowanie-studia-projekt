@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -39,12 +39,32 @@ _KNOWN_WEAK_SECRETS = frozenset(
 )
 
 
-class Settings(BaseSettings):
+class WorkerSettings(BaseSettings):
+    """The subset needed by the KSeF worker - it never receives the JWT signing key."""
+
     model_config = SettingsConfigDict(env_prefix="INVOICE_", extra="ignore", frozen=True)
 
     # development: Swagger UI + demo data | staging/test: production-like + demo data allowed
     app_env: Literal["development", "test", "staging", "production"] = "production"
+    database_path: Path = Path("/data/invoices.db")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
+    # KSeF environment invoices are sent to. Only the public test environment is supported: it
+    # accepts self-signed certificates, so everything sent there is readable by anyone.
+    ksef_env: Literal["disabled", "test"] = "disabled"
+
+    @property
+    def ksef_enabled(self) -> bool:
+        return self.ksef_env != "disabled"
+
+    @model_validator(mode="after")
+    def _keep_real_data_out_of_ksef_test(self) -> Self:
+        if self.app_env == "production" and self.ksef_enabled:
+            raise ValueError("the KSeF test environment must not be used in production (it is public)")
+        return self
+
+
+class Settings(WorkerSettings):
     # --- authentication -------------------------------------------------------------------
     jwt_secret: SecretStr = Field(min_length=32)
     jwt_issuer: str = "invoice-service"
@@ -52,7 +72,6 @@ class Settings(BaseSettings):
     access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
 
     # --- storage --------------------------------------------------------------------------
-    database_path: Path = Path("/data/invoices.db")
     storage_dir: Path = Path("/data/invoices")
 
     # --- HTTP -----------------------------------------------------------------------------
@@ -71,10 +90,9 @@ class Settings(BaseSettings):
     logo_uploads_per_minute: int = Field(default=5, ge=1)
     max_logo_bytes: int = Field(default=512 * 1024, ge=1024)
 
-    # --- demo / observability -------------------------------------------------------------
+    # --- demo -----------------------------------------------------------------------------
     seed_demo_data: bool = False
     demo_password: SecretStr | None = None
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @property
     def docs_enabled(self) -> bool:

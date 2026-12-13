@@ -30,7 +30,17 @@ logger = logging.getLogger("invoice.api")
 NOT_FOUND = "Invoice not found"
 
 
-def _invoice_or_404(conn: sqlite3.Connection, request: Request, invoice_id: str, user_id: str) -> sqlite3.Row:
+def enforce_write_limit(request: Request, key: str) -> None:
+    wait = request.app.state.write_limiter.hit(key)
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests, try again later",
+            headers={"Retry-After": str(math.ceil(wait))},
+        )
+
+
+def invoice_or_404(conn: sqlite3.Connection, request: Request, invoice_id: str, user_id: str) -> sqlite3.Row:
     invoice = repo.get_invoice_for_user(conn, invoice_id, user_id)
     if invoice is None:
         if repo.invoice_exists(conn, invoice_id):
@@ -80,12 +90,16 @@ def list_invoices(
 def create_invoice(
     payload: InvoiceCreate, user: AuthUser, conn: DbConn, request: Request, response: Response
 ) -> InvoiceOut:
-    wait = request.app.state.write_limiter.hit(f"invoice|{user.id}")
-    if wait is not None:
+    enforce_write_limit(request, f"invoice|{user.id}")
+    if (
+        request.app.state.settings.ksef_enabled
+        and payload.has_exempt_items
+        and payload.vat_exemption_basis is None
+    ):
+        # Issued invoices are immutable, so this must be caught now, not when sending to KSeF.
         raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many requests, try again later",
-            headers={"Retry-After": str(math.ceil(wait))},
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="vat_exemption_basis is required for 'zw' items (KSeF rejects invoices without it)",
         )
     try:
         invoice_id = issue_invoice(
@@ -112,7 +126,7 @@ def create_invoice(
             "(numbering must stay chronological)",
         ) from None
 
-    invoice = _invoice_or_404(conn, request, invoice_id, user.id)
+    invoice = invoice_or_404(conn, request, invoice_id, user.id)
     audit_event("invoice.issued", user_id=user.id, invoice_id=invoice_id, company_id=invoice["company_id"])
     response.headers["Location"] = f"/api/v1/invoices/{invoice_id}"
     return to_detail(invoice, repo.get_invoice_items(conn, invoice_id))
@@ -120,7 +134,7 @@ def create_invoice(
 
 @router.get("/{invoice_id}", response_model=InvoiceOut, summary="Invoice details")
 def get_invoice(invoice_id: UUID, user: AuthUser, conn: DbConn, request: Request) -> InvoiceOut:
-    invoice = _invoice_or_404(conn, request, str(invoice_id), user.id)
+    invoice = invoice_or_404(conn, request, str(invoice_id), user.id)
     return to_detail(invoice, repo.get_invoice_items(conn, str(invoice_id)))
 
 
@@ -134,7 +148,7 @@ _UNSAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9_-]")
     summary="Download the invoice PDF",
 )
 def download_pdf(invoice_id: UUID, user: AuthUser, conn: DbConn, request: Request) -> Response:
-    invoice = _invoice_or_404(conn, request, str(invoice_id), user.id)
+    invoice = invoice_or_404(conn, request, str(invoice_id), user.id)
     try:
         data = request.app.state.storage.load(invoice["pdf_file"], invoice["pdf_sha256"])
     except IntegrityError:
