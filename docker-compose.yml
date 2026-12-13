@@ -32,7 +32,7 @@ services:
       - invoice-data:/data
     # Published on the loopback interface only - not reachable from the LAN.
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${INVOICE_HTTP_PORT:-8000}:8000"
     restart: unless-stopped
     logging:
       driver: json-file

@@ -22,6 +22,18 @@ updates:
       default-days: 7
     labels: [dependencies, security]
 
+  # Monitoring images (Grafana, Loki, Alloy, docker-socket-proxy) pinned by digest.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      monitoring:
+        patterns: ["*"]
+    labels: [dependencies, security]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

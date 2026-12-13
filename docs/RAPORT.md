@@ -39,7 +39,7 @@ który przed zbudowaniem obrazu uruchamia skanery bezpieczeństwa.
 |---|---|---|
 | Ataki z zestawu red team (13 scenariuszy) | **13 skutecznych** | **0 skutecznych** (13/13 zablokowanych) |
 | Znaleziska SAST (Semgrep + Bandit) | 24 (15 trafnych po weryfikacji) | **0** |
-| Testy automatyczne | 3 testy dymne | **224 testy** (funkcjonalne + regresja bezpieczeństwa), pokrycie **97%** |
+| Testy automatyczne | 3 testy dymne | **231 testów** (funkcjonalne + regresja bezpieczeństwa, spójność pulpitu Grafany), pokrycie **97%** |
 | Niezależne przeglądy kodu | — | 8 potwierdzonych znalezisk (głównie DoS, [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)) + 6 w drugim przeglądzie (integralność dokumentu, obraz, pipeline, [4.8](#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)) — wszystkie naprawione |
 | Hasła | MD5 bez soli, konto `admin/admin` | Argon2id, min. 15 znaków, brak kont domyślnych |
 | Zapytania SQL | f-stringi z danymi użytkownika | 100% statycznych zapytań parametryzowanych |
@@ -348,7 +348,7 @@ zakresu dat i liczby pozycji faktury, sondy `/health` i `/ready`.
 
 ### 4.6 Weryfikacja remediacji
 
-1. **Testy regresji bezpieczeństwa** — 224 testy w `tests/` (pokrycie 97%, próg w CI 90%);
+1. **Testy regresji bezpieczeństwa** — 231 testów w `tests/` (pokrycie 97%, próg w CI 90%);
    każda luka V-01…V-15 i każde znalezisko z przeglądów (4.7, 4.8) ma test, który odtwarza atak.
 2. **Atak dynamiczny** — [`redteam/attack_demo.py`](../redteam/attack_demo.py) wykonuje te same
    13 ataków na obie wersje: [wynik](evidence/redteam-mvp-vs-secure.txt). W CI ten sam skrypt
@@ -453,7 +453,7 @@ także dla niezmienionego kodu).
 ```mermaid
 flowchart LR
     PR["push / pull request<br/>/ cron co tydzień"] --> T & S & G & C & B
-    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>224 testy, pokrycie ≥ 90%"]
+    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>231 testów, pokrycie ≥ 90%"]
     S["sast<br/>Semgrep + Bandit"]
     G["secrets<br/>Gitleaks — cała historia"]
     C["sca-iac<br/>pip-audit, Trivy fs,<br/>Hadolint, zizmor"]
@@ -666,6 +666,29 @@ mikro-VM i nie udostępnia kontenerom usługi metadanych EC2.
 Każde zdarzenie niesie `request_id` zwracany klientowi w nagłówku `X-Request-ID` — zgłoszenie
 użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujawniania szczegółów w odpowiedzi.
 
+**Lokalny odpowiednik: Grafana + Loki** (`make monitoring-up`, `docker-compose.monitoring.yml`).
+Te same zdarzenia JSON, z których w chmurze powstają filtry metryk, trafiają przez Grafana Alloy
+do Loki, a provisionowany pulpit pokazuje je jako liczniki i wykresy: próby IDOR
+(`authz.denied`, także tabela według użytkownika), nieudane logowania i blokady 429, odrzucone
+tokeny i pliki, `integrity.pdf_mismatch`, odsetek 5xx i p95 czasu odpowiedzi, a obok dziennik
+audytu (`invoice.issued`, `invoice.downloaded`). Aplikacja nie wymagała żadnej zmiany ani nowej
+zależności. Test `tests/test_monitoring_dashboard.py` pilnuje, żeby każde zdarzenie użyte na
+pulpicie było faktycznie emitowane przez kod: po zmianie nazwy zdarzenia panel nie pokaże
+fałszywie uspokajającego „0”, tylko build się nie uda.
+
+Monitoring ma te same zabezpieczenia co usługa:
+
+- Alloy **nie dostaje** gniazda Dockera, które daje uprawnienia roota na hoście. Łączy się
+  przez proxy haproxy z allow-listą wyłącznie metod GET/HEAD i ścieżek: lista kontenerów
+  i sieci, metadane i logi kontenera. Odczyt plików z kontenera (`/containers/…/archive`,
+  np. `/run/secrets` API), `exec` i `export` zwracają `403`.
+- Wszystkie kontenery działają z `read_only`, `cap_drop: ALL` i `no-new-privileges`
+  i nie jako root (poza proxy, które musi otworzyć gniazdo). Obrazy są przypięte po digeście.
+- Sieci `docker-api` i `monitoring` są `internal`.
+- Grafana nasłuchuje tylko na `127.0.0.1` i bierze hasło administratora z pliku sekretu.
+  Nie ma kont anonimowych, rejestracji ani połączeń wychodzących (telemetria, aktualizacje,
+  wtyczki). Pulpit jest tylko do odczytu (provisioning).
+
 ### 6.8 Wdrożenie (CD)
 
 1. Pipeline buduje i skanuje obraz (rozdział 5.3) — tylko obraz, który przeszedł wszystkie
@@ -687,7 +710,7 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 | Ekspozycja sieciowa | port tylko na `127.0.0.1` | ALB + WAF, zadania w podsieciach prywatnych |
 | Ruch wychodzący | (sieć Docker) | brak NAT, tylko VPC Endpoints |
 | Trwałe dane | wolumen `invoice-data` | EFS (KMS, TLS, access point) |
-| Logi | `json-file` z rotacją | CloudWatch Logs + alarmy |
+| Logi | `json-file` z rotacją → Alloy → Loki, pulpit Grafana | CloudWatch Logs + filtry metryk + alarmy |
 
 ---
 
@@ -697,6 +720,7 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 |---|---|
 | Limiter prób logowania jest lokalny dla jednej instancji | przy skalowaniu: ElastiCache lub wyłącznie WAF rate-based |
 | Limity zależą od adresu IP: rozproszony atak z wielu adresów omija je, a przy błędnej konfiguracji proxy wszyscy klienci „mają” adres load balancera | `INVOICE_FORWARDED_ALLOW_IPS` = podsieci ALB (nigdy `*` — wtedy liczy się adres podany przez klienta); reputacja IP w WAF; rozważyć łagodne spowalnianie per konto (bez twardej blokady, która sama byłaby wektorem DoS) |
+| Obrazy monitoringu z podatnościami bez wydanej poprawki u producenta: Grafana 13.4.0 — 9 HIGH (pakiety Alpine, wtyczka Tempo), Alloy v1.22.1 — 2 HIGH; Loki i proxy — 0 (Trivy, 13.12.2026) | obie wersje są najnowsze; stos działa tylko lokalnie (`127.0.0.1`, sieci `internal`, brak ruchu wychodzącego); Dependabot (`docker-compose`) zaproponuje aktualizację digestu |
 | uvicorn nie ma limitu czasu na odczyt nagłówków (slowloris) | serwis nigdy nie jest wystawiony bezpośrednio: ALB przekazuje tylko kompletne żądania, lokalnie port tylko na `127.0.0.1` |
 | Renderowanie PDF odbywa się w transakcji zapisu (blokada SQLite ~0,2 s na fakturę) | limit 30 faktur/min na użytkownika; przy RDS — numeracja z sekwencji i renderowanie poza transakcją |
 | Brak MFA i SSO | logowanie przez IdP firmy (OIDC) z MFA; aplikacja przyjmuje wtedy tokeny IdP |
@@ -715,7 +739,7 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 
 ```bash
 make install        # .venv + zależności z hashami
-make test           # 224 testy + pokrycie
+make test           # 231 testów + pokrycie
 make test-mvp       # dowód, że MVP z Fazy 1 działa
 make lint sast sca  # ruff, mypy, Bandit, Semgrep, pip-audit
 make secret-scan iac-scan docker-scan   # Gitleaks, Hadolint, Trivy config/image
