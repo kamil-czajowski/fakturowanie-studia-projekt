@@ -6,3 +6,8 @@ pyjwt
 argon2-cffi
 fpdf2
 python-multipart
+# KSeF integration (worker process): AES/RSA and X.509, XML + XSD validation, XAdES signature, HTTPS client
+cryptography
+lxml
+signxml
+httpx2

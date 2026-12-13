@@ -100,6 +100,7 @@ class InvoiceDocument:
     currency: str
     notes: str | None
     logo_png: bytes | None
+    vat_exemption_basis: str | None = None
 
 
 def _fmt_date(value: date) -> str:
@@ -164,6 +165,7 @@ class InvoicePdfRenderer:
         """Fail closed instead of producing a document that silently omits characters."""
         texts = [doc.number, doc.seller.name, doc.seller.address, doc.buyer.name, doc.buyer.address]
         texts += [doc.notes or "", doc.bank_account or "", doc.payment_method_label]
+        texts.append(doc.vat_exemption_basis or "")
         for line in doc.lines:
             texts += [line.description, line.unit, line.vat_label]
         for text in texts:
@@ -379,11 +381,16 @@ class InvoicePdfRenderer:
             pdf.set_text_color(*TEXT)
             pdf.cell(0, 5.5, value, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-        if doc.notes:
+        for heading, text in (
+            ("PODSTAWA ZWOLNIENIA Z VAT", doc.vat_exemption_basis),
+            ("UWAGI", doc.notes),
+        ):
+            if not text:
+                continue
             pdf.ln(4)
             pdf.set_font(FONT_FAMILY, "B", 8)
             pdf.set_text_color(*MUTED)
-            pdf.cell(0, 6, "UWAGI", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.cell(0, 6, heading, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_font(FONT_FAMILY, "", 9)
             pdf.set_text_color(*TEXT)
-            pdf.multi_cell(0, 4.8, doc.notes, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.multi_cell(0, 4.8, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)

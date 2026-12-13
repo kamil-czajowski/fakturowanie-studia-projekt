@@ -13,9 +13,11 @@ repos:
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml
+      # KSeF documents are identified by their SHA-256 and the schemas are verbatim copies.
       - id: end-of-file-fixer
+        exclude: ^(app/assets/ksef/|docs/evidence/ksef-)
       - id: trailing-whitespace
-        exclude: \.md$
+        exclude: \.md$|^(app/assets/ksef/|docs/evidence/ksef-)
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
