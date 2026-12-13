@@ -39,7 +39,7 @@ który przed zbudowaniem obrazu uruchamia skanery bezpieczeństwa.
 |---|---|---|
 | Ataki z zestawu red team (13 scenariuszy) | **13 skutecznych** | **0 skutecznych** (13/13 zablokowanych) |
 | Znaleziska SAST (Semgrep + Bandit) | 24 (15 trafnych po weryfikacji) | **0** |
-| Testy automatyczne | 3 testy dymne | **224 testy** (funkcjonalne + regresja bezpieczeństwa), pokrycie **97%** |
+| Testy automatyczne | 3 testy dymne | **260 testów** (funkcjonalne + regresja bezpieczeństwa), pokrycie **97%** |
 | Niezależne przeglądy kodu | — | 8 potwierdzonych znalezisk (głównie DoS, [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)) + 6 w drugim przeglądzie (integralność dokumentu, obraz, pipeline, [4.8](#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)) — wszystkie naprawione |
 | Hasła | MD5 bez soli, konto `admin/admin` | Argon2id, min. 15 znaków, brak kont domyślnych |
 | Zapytania SQL | f-stringi z danymi użytkownika | 100% statycznych zapytań parametryzowanych |
@@ -70,7 +70,7 @@ stawkach VAT, oraz **PDF-y** przechowywane po stronie serwera.
 | Faza | Rola | Wkład AI | Weryfikacja przez człowieka i narzędzia |
 |---|---|---|---|
 | 1. DEV | Programista | wygenerowanie MVP „na szybko” | testy dymne, ręczne użycie API |
-| 2. SEC | Red Teamer, inżynier bezpieczeństwa | SAST z listą OWASP Top 10, model zagrożeń, remediacja kodu | Semgrep, Bandit, 183 testy po remediacji (206 po niezależnym przeglądzie — [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu), 224 po drugim — [4.8](#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)), atak dynamiczny `redteam/attack_demo.py` |
+| 2. SEC | Red Teamer, inżynier bezpieczeństwa | SAST z listą OWASP Top 10, model zagrożeń, remediacja kodu | Semgrep, Bandit, 183 testy po remediacji (206 po niezależnym przeglądzie — [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu), 224 po drugim — [4.8](#48-drugi-przegląd-bezpieczeństwa-grudzień-2026), 260 po integracji z KSeF — [6.10](#610-integracja-z-ksef-środowisko-testowe)), atak dynamiczny `redteam/attack_demo.py` |
 | 3. OPS | Inżynier chmurowy | Dockerfile, pipeline, architektura sieci | Hadolint, Trivy, zizmor, uruchomienie kontenera i test DAST w CI |
 
 Każdy wynik AI był traktowany jak kod od nieznanego współpracownika — przyjmowany
@@ -87,6 +87,8 @@ podczas weryfikacji: [ai-workflow.md](ai-workflow.md).
 | 4. Raport — sekcja Sec | [rozdział 4](#4-faza-2--sec-audyt-model-zagrożeń-i-remediacja) |
 | 4. Raport — sekcja Ops | [rozdział 5](#5-faza-3--ops-bezpieczny-kontener-i-pipeline-cicd) i [rozdział 6](#6-docelowe-środowisko-chmurowe-aws) |
 | Materiał z Fazy 1 (przed poprawkami) | [`phase1-vulnerable/`](../phase1-vulnerable) — **celowo podatne, tylko lokalnie** |
+| Instrukcja testowania krok po kroku | [`docs/TESTOWANIE.md`](TESTOWANIE.md) |
+| Dokumentacja integracji z KSeF | [`docs/KSEF.md`](KSEF.md), [rozdział 6.10](#610-integracja-z-ksef-środowisko-testowe) |
 | Dowody (skany, atak, logi) | [`docs/evidence/`](evidence) |
 
 ---
@@ -309,7 +311,7 @@ red team (żadne prawdziwe poświadczenia nie były użyte).
 
 | Warstwa | Mechanizm | Gdzie |
 |---|---|---|
-| Projekt (*secure by design*) | Usunięto funkcję pobierania URL. Logo jest **przesyłane** (upload) raz, a serwer nigdy nie wykonuje żądań wychodzących w imieniu użytkownika. Pole `logo_url` jest odrzucane (422) — model ma `extra="forbid"`, a endpoint edycji firmy nie istnieje (405). | `app/schemas.py`, `app/routers/companies.py` |
+| Projekt (*secure by design*) | Usunięto funkcję pobierania URL. Logo jest **przesyłane** (upload) raz, a API nigdy nie wykonuje żądań wychodzących (jedyny wyjątek w systemie to osobny worker KSeF ze stałym adresem docelowym — [6.10](#610-integracja-z-ksef-środowisko-testowe)). Pole `logo_url` jest odrzucane (422) — model ma `extra="forbid"`, a endpoint edycji firmy nie istnieje (405). | `app/schemas.py`, `app/routers/companies.py` |
 | Walidacja pliku | rozmiar ≤ 512 KB → sygnatura bajtowa PNG/JPEG (nazwa i `Content-Type` od klienta są ignorowane) → Pillow z włączonymi **tylko** dekoderami PNG i JPEG → limit 4 Mpx sprawdzany z nagłówka (bomby dekompresyjne) → pełne zdekodowanie i **ponowne zakodowanie** do nowego PNG (usuwa doklejone payloady PHP/JS, EXIF/GPS, profile ICC) | `app/services/images.py` |
 | Silnik PDF | Generator dostaje wyłącznie dane w pamięci; dodatkowo `ResourceAccessPolicy.NONE` w fpdf2 — biblioteka odmawia wczytania jakiegokolwiek URL **i** pliku lokalnego. Domyślna polityka fpdf2 ≥ 2.9 blokuje tylko adresy prywatne, ale nadal pozwala na pliki lokalne i publiczne URL — dlatego jej nie ufamy. | `app/services/pdf.py` |
 | Interpretacja danych | Dane użytkownika są rysowane jako zwykły tekst (bez `write_html`/Markdown) — wstrzyknięty `<img src="http://…">` drukuje się dosłownie | `app/services/pdf.py` |
@@ -348,7 +350,7 @@ zakresu dat i liczby pozycji faktury, sondy `/health` i `/ready`.
 
 ### 4.6 Weryfikacja remediacji
 
-1. **Testy regresji bezpieczeństwa** — 224 testy w `tests/` (pokrycie 97%, próg w CI 90%);
+1. **Testy regresji bezpieczeństwa** — 260 testów w `tests/` (pokrycie 97%, próg w CI 90%);
    każda luka V-01…V-15 i każde znalezisko z przeglądów (4.7, 4.8) ma test, który odtwarza atak.
 2. **Atak dynamiczny** — [`redteam/attack_demo.py`](../redteam/attack_demo.py) wykonuje te same
    13 ataków na obie wersje: [wynik](evidence/redteam-mvp-vs-secure.txt). W CI ten sam skrypt
@@ -453,7 +455,7 @@ także dla niezmienionego kodu).
 ```mermaid
 flowchart LR
     PR["push / pull request<br/>/ cron co tydzień"] --> T & S & G & C & B
-    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>224 testy, pokrycie ≥ 90%"]
+    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>260 testów, pokrycie ≥ 90%"]
     S["sast<br/>Semgrep + Bandit"]
     G["secrets<br/>Gitleaks — cała historia"]
     C["sca-iac<br/>pip-audit, Trivy fs,<br/>Hadolint, zizmor"]
@@ -501,7 +503,7 @@ odwołujący się do `@v0.x` wykonał kod atakującego. Wnioski zastosowane w pr
 |---|---|
 | Semgrep, Bandit (`app/`) | 0 |
 | Gitleaks (historia), Trivy `fs` (sekrety) | 0 |
-| pip-audit, Trivy `fs` (zależności) | 0 znanych podatności w 25 pakietach |
+| pip-audit, Trivy `fs` (zależności) | 0 znanych podatności w 32 pakietach |
 | Trivy `config`, Hadolint, zizmor | 0 |
 | Trivy `image` — zależności aplikacji / sekrety | 0 / 0 |
 | Trivy `image` — podatności z dostępną poprawką | **0** (bramka przechodzi) |
@@ -650,8 +652,9 @@ mikro-VM i nie udostępnia kontenerom usługi metadanych EC2.
 - **Minimalizacja danych w logach:** logi zawierają identyfikatory, nie dane nabywców;
   zapytania wyszukiwania (mogą zawierać nazwiska) nie są logowane.
 - **Kontekst prawny:** od 2026 r. w Polsce obowiązuje — wprowadzany etapowo — Krajowy System
-  e-Faktur (KSeF); w realnym wdrożeniu serwis wysyłałby fakturę ustrukturyzowaną (XML)
-  do KSeF, a PDF byłby jej wizualizacją.
+  e-Faktur (KSeF). Serwis potrafi wysłać fakturę ustrukturyzowaną FA(3) do środowiska
+  testowego KSeF ([6.10](#610-integracja-z-ksef-środowisko-testowe)); w realnym wdrożeniu
+  dokumentem byłby XML w KSeF, a PDF tylko jego wizualizacją.
 
 ### 6.7 Monitoring, wykrywanie i reagowanie
 
@@ -689,6 +692,49 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 | Trwałe dane | wolumen `invoice-data` | EFS (KMS, TLS, access point) |
 | Logi | `json-file` z rotacją | CloudWatch Logs + alarmy |
 
+### 6.10 Integracja z KSeF (środowisko testowe)
+
+Serwis wysyła wystawione faktury do publicznego środowiska TEST KSeF API 2.0. Integracja
+wprowadza pierwsze w systemie połączenie z Internetem, dlatego zaprojektowano ją tak, żeby
+nie osłabić ochrony opisanej w [4.4](#44-wektory-kluczowe-dla-scenariusza)
+i [6.2](#62-segmentacja-sieci). Opis techniczny: [KSEF.md](KSEF.md).
+
+```mermaid
+flowchart LR
+    U["Księgowy"] -->|"POST /invoices/{id}/ksef"| API["API<br/>bez wyjścia do Internetu"]
+    API -->|"gotowy XML FA(3),<br/>sprawdzony schematem XSD"| Q[("Kolejka<br/>ksef_submissions")]
+    Q <--> W["ksef-worker<br/>bez portu i bez klucza JWT"]
+    W -->|"HTTPS, stały adres"| K["api-test.ksef.mf.gov.pl"]
+```
+
+| Zagrożenie | Kontrola | Gdzie |
+|---|---|---|
+| SSRF przez nową ścieżkę wychodzącą | adres docelowy ze stałej w kodzie (nie z konfiguracji, bazy ani odpowiedzi), bez przekierowań i zmiennych proxy; identyfikatory z odpowiedzi sprawdzane przed wstawieniem do URL | `app/ksef/client.py` |
+| Przejęcie procesu z dostępem do Internetu | osobny proces i kontener: brak portu, sekretów i klucza JWT, read-only, 0 capabilities | `docker-compose.yml`, `WorkerSettings` |
+| IDOR: wysłanie lub podgląd faktury innej firmy | ta sama autoryzacja w zapytaniu SQL co dla faktur, `404` + zdarzenie `authz.denied` | `app/routers/ksef.py` |
+| Wyciek prawdziwych danych do publicznego środowiska | domyślnie wyłączone; włączone razem z `APP_ENV=production` blokuje start; środowiska produkcyjnego KSeF nie da się skonfigurować | `app/config.py` |
+| Podwójne zarejestrowanie faktury po awarii | XML zapisany przed wysyłką i wysyłany bez zmian; przy odpowiedzi „duplikat” worker porównuje SHA-256 z dokumentem w KSeF i przejmuje jego numer tylko przy zgodności | `app/ksef/worker.py` |
+| XXE i pobieranie schematów z sieci | schematy XSD dołączone do aplikacji, parser bez sieci i encji; odpowiedzi XML z KSeF nie są parsowane | `app/ksef/fa3.py` |
+| Niedostępność lub limity KSeF | wystawianie faktur nie zależy od KSeF; ponowienia z rosnącym odstępem (15 s – 1 h) i respektowaniem `Retry-After` | `app/ksef/worker.py` |
+
+**Szyfrowanie i logowanie.** Każda sesja ma nowy klucz AES-256, zaszyfrowany kluczem publicznym
+Ministerstwa (RSA-OAEP, SHA-256). Tryb CBC narzuca API; integralność zapewniają skróty SHA-256
+i TLS. Logowanie to dokument XML z podpisem XAdES (ECDSA P-384). W środowisku TEST wystarcza
+certyfikat samopodpisany, więc powstaje on w pamięci na czas jednego logowania i **nie ma
+sekretu, który mógłby wyciec**. Na DEMO i produkcji potrzebny byłby certyfikat KSeF lub
+kwalifikowany.
+
+**Zmiana w danych faktury.** Przy stawce „zw” FA(3) wymaga podstawy prawnej zwolnienia. Doszło
+pole `vat_exemption_basis`, drukowane także na PDF (art. 106e ust. 1 pkt 19 ustawy o VAT)
+i obowiązkowe, gdy integracja jest włączona.
+
+**Weryfikacja (13.12.2026).** Faktury wysłane do KSeF TEST otrzymały numery KSeF i UPO, w tym
+jedna ze wszystkimi stawkami VAT i jedna wysłana z utwardzonych kontenerów; strona weryfikacyjna
+Ministerstwa potwierdziła zgodność dokumentu. Symulowana utrata wyniku wysyłki zwróciła ten sam
+numer KSeF, bez duplikatu. Dowody: [FA(3)](evidence/ksef-faktura-fa3.xml),
+[UPO](evidence/ksef-upo.xml). Testy w CI nie łączą się z KSeF — używają atrapy, która
+weryfikuje podpis, odszyfrowuje fakturę i sprawdza skróty (`tests/fake_ksef.py`).
+
 ---
 
 ## 7. Ryzyka rezydualne i dalsze kroki
@@ -704,7 +750,8 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 | SQLite + EFS — jedna instancja zapisująca | migracja do RDS PostgreSQL + S3 Object Lock (warstwy przygotowane) |
 | Podatności bez poprawek w bibliotekach Debiana obrazu bazowego | monitoring, szybkie przebudowy, ocena obrazu Wolfi/Chainguard |
 | Brak podpisu obrazu weryfikowanego przy wdrożeniu | cosign/AWS Signer + weryfikacja przed wdrożeniem (dla repozytoriów publicznych — keyless) |
-| Brak integracji z KSeF | wysyłka faktur ustrukturyzowanych FA(3) do KSeF |
+| KSeF tylko w środowisku testowym, bez faktur korygujących i kodu QR na PDF | przed produkcją: certyfikat KSeF każdej firmy w Secrets Manager, korekty (`KOR`), kod QR na wizualizacji, tryb offline na czas awarii |
+| Worker KSeF nie jest częścią opisanej architektury AWS (współdzielenie SQLite między zadaniami i wyjście do Internetu) | najpierw RDS PostgreSQL, potem osobne zadanie w podsieci z ruchem wychodzącym ograniczonym do hosta KSeF ([6.10](#610-integracja-z-ksef-środowisko-testowe)) |
 | Suma SHA-256 PDF leży w tej samej bazie co faktura — atakujący z zapisem do `/data` może podmienić oba | HMAC z kluczem z Secrets Manager albo S3 Object Lock (WORM) dla PDF |
 | Data wystawienia liczona w strefie czasowej serwera (UTC), tolerancja +1 dzień | jawna strefa `Europe/Warsaw` (wymaga `tzdata` w obrazie) |
 | Ochrona przed nadużyciami logicznymi (np. masowe wystawianie faktur przez uprawnionego księgowego) | limity biznesowe, akceptacja dwuosobowa dla korekt i dużych kwot |
@@ -713,9 +760,12 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 
 ## 8. Jak samodzielnie zweryfikować wyniki
 
+Pełna instrukcja z oczekiwanymi wynikami, także wysyłki do KSeF: [TESTOWANIE.md](TESTOWANIE.md).
+W skrócie:
+
 ```bash
 make install        # .venv + zależności z hashami
-make test           # 224 testy + pokrycie
+make test           # 260 testów + pokrycie
 make test-mvp       # dowód, że MVP z Fazy 1 działa
 make lint sast sca  # ruff, mypy, Bandit, Semgrep, pip-audit
 make secret-scan iac-scan docker-scan   # Gitleaks, Hadolint, Trivy config/image

@@ -54,10 +54,10 @@ Teamera” i potwierdziły testy dynamiczne (`redteam/attack_demo.py`).
 
 | Narzędzie | Wynik |
 |---|---|
-| Semgrep 1.183.0 (te same 239 reguł) | **0 znalezisk** |
+| Semgrep 1.183.0 (te same zestawy reguł, 240 reguł 13.12.2026) | **0 znalezisk** (po poprawce P-256 → P-384 w `app/ksef/crypto.py`) |
 | Bandit 1.9.4 | **0 znalezisk** (po poprawce opisanej niżej) |
 | Ruff z regułami `flake8-bandit` (`S`) | 0 |
-| mypy `--strict` | 0 błędów w 27 plikach |
+| mypy `--strict` | 0 błędów w 34 plikach |
 
 Bandit przy pierwszym skanie wersji bezpiecznej zgłosił **B613 (Trojan Source, HIGH)**
 w `app/schemas.py:37`: lista zakazanych znaków sterujących Unicode została zapisana
@@ -74,7 +74,7 @@ Bandit nie skanuje). Dlatego pipeline ma osobną bramkę
 | Narzędzie | Zakres | Wynik |
 |---|---|---|
 | Gitleaks 8.30.1 | cała historia git + pliki repozytorium | **brak wycieków** |
-| pip-audit | `requirements.txt` (25 pakietów z hashami SHA-256) | **0 znanych podatności** |
+| pip-audit | `requirements.txt` (32 pakiety z hashami SHA-256) | **0 znanych podatności** |
 | Trivy 0.76.2 `fs` | lock-file, sekrety, `Dockerfile` | **0 / 0 / 0** |
 | Trivy 0.76.2 `config` | `Dockerfile` | **0 błędów konfiguracji** |
 | Hadolint 2.15.1 | `Dockerfile` | **0 ostrzeżeń** |
@@ -121,3 +121,18 @@ Pełny wynik: [`redteam-mvp-vs-secure.txt`](redteam-mvp-vs-secure.txt) —
 **13/13 ataków skutecznych na MVP, 13/13 zablokowanych w wersji bezpiecznej**.
 Przykładowe zdarzenia bezpieczeństwa zarejestrowane przez wersję bezpieczną podczas
 ataku: [`security-events-sample.jsonl`](security-events-sample.jsonl).
+
+## 7. KSeF — wysyłka do środowiska testowego (13.12.2026)
+
+| Próba | Wynik |
+|---|---|
+| Faktura 23% + zw, worker lokalnie | przyjęta, numer `8452971628-20261213-5AC111000000-BD`, UPO pobrane |
+| Ten sam dokument wysłany drugi raz po symulowanej utracie wyniku | KSeF zgłosił duplikat, przejęty ten sam numer |
+| Faktura ze wszystkimi stawkami (23/8/5/0/zw), nabywca bez NIP-u | przyjęta, numer `8452971628-20261213-5ACA91000000-B7` |
+| Faktura wysłana z utwardzonych kontenerów (`make compose-up-ksef`) | przyjęta, numer `9648602999-20261213-5AF902400000-C8` |
+| Przejście instrukcji [TESTOWANIE.md](../TESTOWANIE.md), logowanie kluczem P-384 | przyjęte, numery `9158418716-20261213-5E6882400000-76` i `9158418716-20261213-5E7811000000-57` (druga po zatrzymaniu i wznowieniu workera) |
+| Strona weryfikacyjna Ministerstwa dla pierwszej faktury i faktury z instrukcji | „Faktura znajduje się w KSeF” |
+
+Dokumenty pierwszej próby: [FA(3)](ksef-faktura-fa3.xml) i [UPO](ksef-upo.xml). Wszystkie dane
+są fikcyjne, NIP-y losowe. Strona weryfikacyjna:
+[qr-test.ksef.mf.gov.pl](https://qr-test.ksef.mf.gov.pl/invoice/8452971628/13-12-2026/EkmYlnOZ_O8XqnaGNWS4a8lV-r-Qa-Nqi4fYBnVy8Jg).

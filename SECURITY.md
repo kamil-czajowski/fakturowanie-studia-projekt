@@ -23,5 +23,7 @@ i — jeśli to możliwe — propozycję poprawki.
 
 - MVP z Fazy 1 uruchamiaj wyłącznie lokalnie (`127.0.0.1`) — nigdy w sieci ani w chmurze.
 - Skrypty z `redteam/` kieruj tylko na własne, lokalne instancje.
+- Do środowiska testowego KSeF wysyłaj wyłącznie dane fikcyjne — jest publiczne, a przesłane
+  tam faktury może odczytać każdy (patrz [docs/KSEF.md](docs/KSEF.md)).
 - Sekrety (klucz JWT, hasła) nigdy nie trafiają do repozytorium — patrz `make secrets`
   oraz sekcja „Sekrety” w raporcie.
