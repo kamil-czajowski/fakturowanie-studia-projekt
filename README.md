@@ -13,8 +13,8 @@ i architektura chmurowa (**Ops**).
 |---|---|---|
 | Ataki red team (13 scenariuszy) | ✗ 13 skutecznych | ✓ 13/13 zablokowanych |
 | Znaleziska SAST (Semgrep + Bandit) | 24 | 0 |
-| Testy | 3 dymne | 206 (funkcjonalne + regresja bezpieczeństwa), pokrycie 96% |
-| Niezależny przegląd kodu | — | 8 znalezisk (głównie DoS) — naprawione i pokryte testami |
+| Testy | 3 dymne | 224 (funkcjonalne + regresja bezpieczeństwa), pokrycie 97% |
+| Niezależne przeglądy kodu | — | 8 + 6 znalezisk (DoS, integralność dokumentu, obraz, pipeline) — naprawione i pokryte testami |
 | Obraz kontenera | — | distroless, non-root, read-only, 0 capabilities, 0 podatności z dostępną poprawką |
 
 📄 **Raport Architektoniczny DevSecOps:** [docs/RAPORT.md](docs/RAPORT.md) — sekcja Sec
@@ -46,7 +46,7 @@ Wymagania: Python 3.13, Docker, `make`.
 
 ```bash
 make install       # .venv + zależności weryfikowane hashami SHA-256
-make test          # 206 testów + raport pokrycia
+make test          # 224 testy + raport pokrycia
 make compose-up    # utwardzony kontener na http://127.0.0.1:8000 (dane demo)
 ```
 
@@ -131,7 +131,7 @@ app/                    wersja bezpieczna (FastAPI)
   security/             hasła (Argon2id), JWT, rate limiting, middleware nagłówków
   services/             faktury (VAT), PDF (fpdf2), magazyn plików, walidacja obrazów
   assets/fonts/         Noto Sans (SIL OFL 1.1) — polskie znaki w PDF
-tests/                  206 testów: funkcjonalne + IDOR, SSRF, SQLi, JWT, upload, nagłówki, DoS
+tests/                  224 testy: funkcjonalne + IDOR, SSRF, SQLi, JWT, upload, nagłówki, DoS, integralność PDF
 phase1-vulnerable/      MVP z Fazy 1 — celowo podatne, tylko lokalnie
 redteam/                Wirtualny Red Teamer (biblioteka standardowa, bez zależności)
 tools/                  strażnik Trojan Source (niewidoczne / dwukierunkowe znaki)

@@ -2,7 +2,7 @@
 #
 #   test ────┐
 #   sast ────┤
-#   secrets ─┼──► build-image ──► publish (main only)
+#   secrets ─┼──► build-image ──► publish (main only: push by digest → Trivy gate → promote :latest)
 #   sca-iac ─┘    (Trivy image gate, SBOM, hardened-container run + red-team DAST)
 #   mvp-baseline  (report only: what SAST finds in the Phase 1 MVP)
 #
@@ -355,11 +355,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
+          # Immutable tag only - ":latest" is moved after the pushed digest passed the scan gate.
           tags: |
             type=sha,format=long
-            type=raw,value=latest
 
       - name: Build and push (layers reused from the scanned build cache)
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -372,3 +373,26 @@ jobs:
           cache-from: type=gha
           provenance: mode=max
           sbom: true
+
+      # The publish job rebuilds the image (needed for BuildKit attestations). A cache miss
+      # (evicted cache, newer Debian packages from apt-get) would make the published image
+      # differ from the one scanned in build-image - so the exact pushed digest is scanned
+      # again, and only then promoted to ":latest".
+      - name: Trivy gate on the exact published digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}@${DIGEST}"
+          docker pull "$image"
+          mkdir -p reports
+          docker save "$image" -o reports/published.tar
+          docker run --rm -v "$PWD/reports:/work" "$TRIVY_IMAGE" image --input /work/published.tar --no-progress \
+            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          rm -f reports/published.tar
+
+      - name: Promote the scanned digest to latest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx imagetools create --tag "${repo}:latest" "${repo}@${DIGEST}"

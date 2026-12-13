@@ -44,6 +44,14 @@ class CompanyAccessDeniedError(Exception):
     """The user is not assigned to the company (or the company does not exist)."""
 
 
+class InvoiceDateConflictError(Exception):
+    """The issue date is earlier than the company's latest invoice.
+
+    Numbering is sequential per company and month, so a back-dated invoice would get a number
+    in an earlier (possibly already settled) VAT period, out of chronological order -
+    the classic way of antedating a document."""
+
+
 @dataclass(frozen=True)
 class CalculatedLine:
     position: int
@@ -112,6 +120,9 @@ def issue_invoice(
             company = repo.get_company_for_user(conn, company_id, user_id)
             if company is None:
                 raise CompanyAccessDeniedError(company_id)
+            latest = repo.latest_issue_date(conn, company_id)
+            if latest is not None and issue_date.isoformat() < latest:
+                raise InvoiceDateConflictError(latest)
             seq = repo.next_invoice_seq(conn, company_id, period)
             number = f"FV/{issue_date:%Y}/{issue_date:%m}/{seq:04d}"
 
@@ -228,8 +239,11 @@ def to_summary(row: sqlite3.Row) -> InvoiceSummaryOut:
 
 
 def to_detail(row: sqlite3.Row, items: list[sqlite3.Row]) -> InvoiceOut:
+    # Rows come from our own database and were validated when the invoice was issued.
+    # model_construct: re-validating them here would turn any later tightening of the input
+    # rules into a permanent 500 for every existing invoice that no longer passes them.
     item_models = [
-        InvoiceItemIn(
+        InvoiceItemIn.model_construct(
             description=item["description"],
             quantity=Decimal(item["quantity"]),
             unit=item["unit"],

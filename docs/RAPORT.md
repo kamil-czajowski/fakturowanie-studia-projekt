@@ -9,7 +9,7 @@
 | **Zespół** | Kamil Czajowski, Mateusz Niejadlik, Maciej Sołowij, Krzysztof Sypniewski |
 | **Repozytorium** | ten katalog: kod, `Dockerfile`, pipeline `.github/workflows/devsecops.yml`, dokumentacja `docs/` |
 | **Narzędzie AI** | Claude (Anthropic) w rolach Dev, Red Team (Sec) i Cloud Engineer (Ops) — dziennik: [ai-workflow.md](ai-workflow.md) |
-| **Stan na** | 21.11.2026 |
+| **Stan na** | 13.12.2026 |
 
 ---
 
@@ -39,8 +39,8 @@ który przed zbudowaniem obrazu uruchamia skanery bezpieczeństwa.
 |---|---|---|
 | Ataki z zestawu red team (13 scenariuszy) | **13 skutecznych** | **0 skutecznych** (13/13 zablokowanych) |
 | Znaleziska SAST (Semgrep + Bandit) | 24 (15 trafnych po weryfikacji) | **0** |
-| Testy automatyczne | 3 testy dymne | **206 testów** (funkcjonalne + regresja bezpieczeństwa), pokrycie **96%** |
-| Niezależny przegląd kodu | — | 8 potwierdzonych znalezisk (głównie DoS) — wszystkie naprawione ([4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)) |
+| Testy automatyczne | 3 testy dymne | **224 testy** (funkcjonalne + regresja bezpieczeństwa), pokrycie **97%** |
+| Niezależne przeglądy kodu | — | 8 potwierdzonych znalezisk (głównie DoS, [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)) + 6 w drugim przeglądzie (integralność dokumentu, obraz, pipeline, [4.8](#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)) — wszystkie naprawione |
 | Hasła | MD5 bez soli, konto `admin/admin` | Argon2id, min. 15 znaków, brak kont domyślnych |
 | Zapytania SQL | f-stringi z danymi użytkownika | 100% statycznych zapytań parametryzowanych |
 | Podatności z dostępną poprawką w obrazie (Trivy) | — (brak obrazu) | **0** |
@@ -70,7 +70,7 @@ stawkach VAT, oraz **PDF-y** przechowywane po stronie serwera.
 | Faza | Rola | Wkład AI | Weryfikacja przez człowieka i narzędzia |
 |---|---|---|---|
 | 1. DEV | Programista | wygenerowanie MVP „na szybko” | testy dymne, ręczne użycie API |
-| 2. SEC | Red Teamer, inżynier bezpieczeństwa | SAST z listą OWASP Top 10, model zagrożeń, remediacja kodu | Semgrep, Bandit, 183 testy po remediacji (206 po niezależnym przeglądzie — [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu)), atak dynamiczny `redteam/attack_demo.py` |
+| 2. SEC | Red Teamer, inżynier bezpieczeństwa | SAST z listą OWASP Top 10, model zagrożeń, remediacja kodu | Semgrep, Bandit, 183 testy po remediacji (206 po niezależnym przeglądzie — [4.7](#47-niezależny-przegląd-bezpieczeństwa-druga-para-oczu), 224 po drugim — [4.8](#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)), atak dynamiczny `redteam/attack_demo.py` |
 | 3. OPS | Inżynier chmurowy | Dockerfile, pipeline, architektura sieci | Hadolint, Trivy, zizmor, uruchomienie kontenera i test DAST w CI |
 
 Każdy wynik AI był traktowany jak kod od nieznanego współpracownika — przyjmowany
@@ -348,8 +348,8 @@ zakresu dat i liczby pozycji faktury, sondy `/health` i `/ready`.
 
 ### 4.6 Weryfikacja remediacji
 
-1. **Testy regresji bezpieczeństwa** — 206 testów w `tests/` (pokrycie 96%, próg w CI 90%);
-   każda luka V-01…V-15 i każde znalezisko z przeglądu (4.7) ma test, który odtwarza atak.
+1. **Testy regresji bezpieczeństwa** — 224 testy w `tests/` (pokrycie 97%, próg w CI 90%);
+   każda luka V-01…V-15 i każde znalezisko z przeglądów (4.7, 4.8) ma test, który odtwarza atak.
 2. **Atak dynamiczny** — [`redteam/attack_demo.py`](../redteam/attack_demo.py) wykonuje te same
    13 ataków na obie wersje: [wynik](evidence/redteam-mvp-vs-secure.txt). W CI ten sam skrypt
    (`--strict`) atakuje zbudowany, utwardzony kontener — pipeline nie przepuści obrazu, jeśli
@@ -388,6 +388,30 @@ Uwagi, które nie wymagały zmian w kodzie, trafiły do ryzyk rezydualnych (rozd
 zapisu SQLite na czas renderowania PDF oraz brak limitu per konto niezależnego od adresu IP.
 Wniosek: przegląd przez niezależnego recenzenta — człowieka albo drugi, „czysty” model —
 wychwytuje inne klasy błędów niż SAST i testy pisane przez autorów kodu.
+
+### 4.8 Drugi przegląd bezpieczeństwa (grudzień 2026)
+
+Trzy tygodnie po pierwszym przeglądzie aplikację, obraz i pipeline przeanalizowano ponownie
+— całość kodu `app/`, ponowne uruchomienie wszystkich skanerów, atak red team na zbudowany
+kontener i fuzzing walidatora obrazów (6000 zmutowanych plików PNG/JPEG — 0 nieobsłużonych
+wyjątków). Każde znalezisko **odtworzono atakiem (PoC)** przed poprawką i na żywym kontenerze
+po niej. Wspólny mianownik czterech z nich: **dokument księgowy musi zgadzać się z danymi**,
+a walidacja wejścia musi dotyczyć tego, co zostanie zapisane i wydrukowane.
+
+| # | Znalezisko (potwierdzone) | Wpływ | Poprawka | Testy |
+|---|---|---|---|---|
+| P-1 | Limit długości tekstu sprawdzany **przed** normalizacją NFC, która potrafi rozwinąć znak w trzy (np. U+FB2C): opis 200 znaków zapisywał się jako 600 | faktura zapisana w bazie (numer zużyty, PDF wygenerowany), ale **każdy** jej odczyt kończył się `500` — model odczytu ponownie walidował dane z bazy | limit sprawdzany po normalizacji; odczyt z bazy bez ponownej walidacji wejścia (`model_construct`) | `test_length_limit_applies_after_normalisation`, `test_stored_invoice_stays_readable_*` |
+| P-2 | fpdf2 **po cichu pomija** znaki bez glifu w osadzonej czcionce: uwagi „Rabat: 1中000 PLN” w bazie, „Rabat: 1000 PLN” na fakturze (także emoji, CJK w nazwie nabywcy, opisie, jednostce) | rozjazd dokumentu z danymi — ta sama klasa co R-5, wykorzystywalna do fałszowania kwot w treści | walidacja przyjmuje tylko znaki, które obie czcionki potrafią narysować (mapa `cmap` z fontTools); renderer sprawdza każdy tekst ponownie i odmawia wygenerowania PDF (*fail closed*) | `test_text_that_cannot_be_printed_is_rejected` (5 przypadków), `test_renderer_fails_closed_*` |
+| P-3 | Pola „jednoliniowe” przyjmowały U+2028/U+2029 (separatory linii i akapitu) oraz dowolnie długie stosy znaków łączących („Zalgo”) | podział nazwy na kilka linii w przeglądarkach i czytnikach logów; znaki nakładające się na sąsiednie wiersze PDF | zakaz kategorii `Zl`/`Zp`, maks. 2 znaki łączące z rzędu po NFC | `test_line_and_paragraph_separators_*`, `test_stacked_combining_marks_*` |
+| P-4 | Data wystawienia mogła być **do 365 dni wstecz także po wystawieniu nowszych faktur** (i do 30 dni w przód) — numer trafiał do wcześniejszej, potencjalnie rozliczonej serii miesięcznej (`FV/2026/02/0001` wystawiona w grudniu) | antydatowanie dokumentów, łamanie chronologii numeracji, korekta rozliczonych okresów VAT przez nieuczciwego księgowego (AC-4) | data wystawienia nie wcześniejsza niż ostatnia faktura firmy — sprawdzane w transakcji `BEGIN IMMEDIATE` (`409`); w przód maks. 1 dzień (różnica stref czasowych) | `test_backdating_before_the_latest_invoice_is_rejected`, `test_post_dating_is_rejected` |
+| P-5 | Obraz bazowy distroless przypięty do digestu sprzed nowych poprawek Debiana: **61 podatności HIGH z dostępną poprawką** (glibc, krb5, OpenSSL, zstd) — bramka Trivy w CI przestała przechodzić | znane, łatwe do załatania podatności w obrazie produkcyjnym | digesty `debian:13-slim` i `distroless/python3-debian13` podniesione do Debiana 13.8 → **0** z dostępną poprawką | `make docker-scan`, bramka w CI |
+| P-6 | Job `publish` budował obraz **ponownie** i wypychał go jako `latest` bez skanu; przy chybionym cache (np. nowsze pakiety z `apt-get`) opublikowany obraz mógł różnić się od przeskanowanego | obraz w rejestrze nie jest tym, który przeszedł bramki (*scanned ≠ shipped*) | push wyłącznie z niezmiennym tagiem `sha-…`, Trivy na dokładnie opublikowanym digeście, dopiero potem `docker buildx imagetools create … :latest` | zizmor 0, actionlint |
+
+**Sprawdzone bez znalezisk:** izolacja firm (IDOR) i odpowiedzi `404` bez wyroczni, JWT
+(algorytm, claimy, odwołanie), SQL (wyłącznie statyczne zapytania), ścieżki plików,
+limity rozmiaru (w tym JSON zagnieżdżony 30 000 poziomów → `422`), upload logo (fuzzing),
+nagłówki, CORS, obsługa błędów, utwardzenie kontenera (UID 65532, read-only, `CapEff=0`, brak
+powłoki) oraz 13/13 ataków red team zablokowanych na nowym obrazie.
 
 ---
 
@@ -429,13 +453,13 @@ także dla niezmienionego kodu).
 ```mermaid
 flowchart LR
     PR["push / pull request<br/>/ cron co tydzień"] --> T & S & G & C & B
-    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>206 testów, pokrycie ≥ 90%"]
+    T["test<br/>ruff, mypy --strict, Trojan Source,<br/>224 testy, pokrycie ≥ 90%"]
     S["sast<br/>Semgrep + Bandit"]
     G["secrets<br/>Gitleaks — cała historia"]
     C["sca-iac<br/>pip-audit, Trivy fs,<br/>Hadolint, zizmor"]
     B["mvp-baseline<br/>raport SAST MVP<br/>(nieblokujący)"]
     T & S & G & C --> I["build-image<br/>build → Trivy image (bramka)<br/>→ SBOM CycloneDX<br/>→ utwardzony kontener<br/>→ DAST red team --strict"]
-    I -->|"tylko main"| P["publish<br/>GHCR + atestacje<br/>SBOM i SLSA provenance"]
+    I -->|"tylko main"| P["publish<br/>GHCR + atestacje SBOM i provenance<br/>→ Trivy na opublikowanym digeście<br/>→ dopiero wtedy tag latest"]
 ```
 
 | Etap | Narzędzia | Bramka (zatrzymuje pipeline) |
@@ -445,7 +469,7 @@ flowchart LR
 | `secrets` | Gitleaks — cała historia gita | dowolny sekret |
 | `sca-iac` | pip-audit (lock-file), Trivy `fs` (zależności, sekrety, Dockerfile), Hadolint, zizmor (bezpieczeństwo samego workflow) | znana podatność, HIGH/CRITICAL, ostrzeżenie Hadolint, problem ≥ medium w workflow |
 | `build-image` | **uruchamiany dopiero po przejściu wszystkich skanów**; Trivy `image`, SBOM, start kontenera z pełnym utwardzeniem, `redteam/attack_demo.py --strict` | podatność HIGH/CRITICAL z dostępną poprawką, kontener nie jest `healthy`, którykolwiek atak się powiódł |
-| `publish` | build z cache przeskanowanych warstw, push do GHCR z atestacjami SBOM i provenance (BuildKit) | tylko gałąź `main` |
+| `publish` | build z cache przeskanowanych warstw, push do GHCR (tylko niezmienny tag `sha-…`) z atestacjami SBOM i provenance (BuildKit), **ponowny skan Trivy dokładnie opublikowanego digestu**, dopiero potem przesunięcie tagu `latest` | tylko gałąź `main`; podatność HIGH/CRITICAL z poprawką w opublikowanym obrazie blokuje `latest` |
 
 **Bezpieczeństwo samego pipeline'u:** domyślne uprawnienia tokenu `contents: read`,
 podwyższane tylko tam, gdzie trzeba (`packages: write` wyłącznie w `publish`); `checkout`
@@ -481,7 +505,7 @@ odwołujący się do `@v0.x` wykonał kod atakującego. Wnioski zastosowane w pr
 | Trivy `config`, Hadolint, zizmor | 0 |
 | Trivy `image` — zależności aplikacji / sekrety | 0 / 0 |
 | Trivy `image` — podatności z dostępną poprawką | **0** (bramka przechodzi) |
-| Trivy `image` — podatności bez poprawki w pakietach Debiana | 89 HIGH, 130 MEDIUM, 58 LOW (glibc, krb5, python3.13, sqlite3) |
+| Trivy `image` — podatności bez poprawki w pakietach Debiana | 34 HIGH, 122 MEDIUM, 57 LOW (Debian 13.8, stan 13.12.2026; wcześniej 89 HIGH) |
 
 **Akceptacja ryzyka rezydualnego.** Podatności bez poprawki dotyczą bibliotek systemowych
 Debiana 13, dla których dystrybucja nie opublikowała jeszcze łatek — nie da się ich usunąć
@@ -681,6 +705,8 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 | Podatności bez poprawek w bibliotekach Debiana obrazu bazowego | monitoring, szybkie przebudowy, ocena obrazu Wolfi/Chainguard |
 | Brak podpisu obrazu weryfikowanego przy wdrożeniu | cosign/AWS Signer + weryfikacja przed wdrożeniem (dla repozytoriów publicznych — keyless) |
 | Brak integracji z KSeF | wysyłka faktur ustrukturyzowanych FA(3) do KSeF |
+| Suma SHA-256 PDF leży w tej samej bazie co faktura — atakujący z zapisem do `/data` może podmienić oba | HMAC z kluczem z Secrets Manager albo S3 Object Lock (WORM) dla PDF |
+| Data wystawienia liczona w strefie czasowej serwera (UTC), tolerancja +1 dzień | jawna strefa `Europe/Warsaw` (wymaga `tzdata` w obrazie) |
 | Ochrona przed nadużyciami logicznymi (np. masowe wystawianie faktur przez uprawnionego księgowego) | limity biznesowe, akceptacja dwuosobowa dla korekt i dużych kwot |
 
 ---
@@ -689,7 +715,7 @@ użytkownika („błąd o ID …”) da się powiązać z wpisem w logu bez ujaw
 
 ```bash
 make install        # .venv + zależności z hashami
-make test           # 206 testów + pokrycie
+make test           # 224 testy + pokrycie
 make test-mvp       # dowód, że MVP z Fazy 1 działa
 make lint sast sca  # ruff, mypy, Bandit, Semgrep, pip-audit
 make secret-scan iac-scan docker-scan   # Gitleaks, Hadolint, Trivy config/image

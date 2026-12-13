@@ -3,8 +3,12 @@
 * ``extra="forbid"`` on every input model: unknown fields such as ``company_id`` in the wrong
   place, ``number``, ``total_gross``, ``created_by`` or ``logo_url`` are rejected with 422
   (fix for Mass Assignment - the client cannot set server-controlled attributes);
-* text is normalised to NFC and may not contain control or bidirectional-override
-  characters (log/PDF injection and "Trojan Source"-style visual spoofing of invoice data);
+* text is normalised to NFC and may not contain control, bidirectional-override or line/
+  paragraph-separator characters, nor stacks of combining marks (log/PDF injection and
+  "Trojan Source"-style visual spoofing of invoice data); length limits are re-checked
+  *after* normalisation (NFC can expand a single character into three);
+* only characters the invoice fonts can print are accepted - fpdf2 silently skips missing
+  glyphs, so the PDF would otherwise differ from the stored data;
 * NIP numbers are verified with the official checksum, money is ``Decimal`` with fixed
   precision, every list and string has an upper bound (resource exhaustion);
 * response models are explicit allow-lists - internal fields (password hashes, file
@@ -32,57 +36,76 @@ from pydantic import (
     model_validator,
 )
 
+from app.services.fonts import ensure_printable
+
 # ------------------------------------------------------------------- text hygiene ---
 
 _BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
-_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
+# Zl/Zp: U+2028 LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR act as line breaks in many
+# viewers and log readers - a "single-line" field must not contain them.
+_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+# After NFC, Polish (and other European) text needs at most one or two combining marks per
+# letter; long stacks ("Zalgo" text) are drawn over neighbouring lines of the PDF.
+MAX_COMBINING_MARKS = 2
+
+SINGLE_LINE_MAX = 200
+ADDRESS_MAX = 300
+NOTES_MAX = 1000
 
 
-def _check_text(value: str, *, allow_newlines: bool, max_lines: int = 1) -> str:
+def _check_text(value: str, *, allow_newlines: bool, max_length: int, max_lines: int = 1) -> str:
     value = unicodedata.normalize("NFC", value.replace("\r\n", "\n")).strip()
+    combining_run = 0
     for char in value:
         if char == "\n" and allow_newlines:
+            combining_run = 0
             continue
-        if char in _BIDI_CONTROLS or unicodedata.category(char) in _FORBIDDEN_CATEGORIES:
+        category = unicodedata.category(char)
+        if char in _BIDI_CONTROLS or category in _FORBIDDEN_CATEGORIES:
             raise ValueError("text contains forbidden control or formatting characters")
+        combining_run = combining_run + 1 if category.startswith("M") else 0
+        if combining_run > MAX_COMBINING_MARKS:
+            raise ValueError("text contains too many combining marks")
+    # Normalisation may lengthen the text: the limit applies to what is stored and printed
+    # (a longer value would be persisted and then fail every read of the invoice).
+    if len(value) > max_length:
+        raise ValueError(f"text longer than {max_length} characters after normalisation")
     if value.count("\n") >= max_lines:
         raise ValueError(f"text may span at most {max_lines} line(s)")
     if not value:
         raise ValueError("text must not be empty")
-    return value
+    return ensure_printable(value)
 
 
 def _single_line(value: str) -> str:
-    return _check_text(value, allow_newlines=False)
+    return _check_text(value, allow_newlines=False, max_length=SINGLE_LINE_MAX)
 
 
 def _address(value: str) -> str:
-    return _check_text(value, allow_newlines=True, max_lines=4)
+    return _check_text(value, allow_newlines=True, max_length=ADDRESS_MAX, max_lines=4)
 
 
 def _notes(value: str) -> str:
-    return _check_text(value, allow_newlines=True, max_lines=10)
+    return _check_text(value, allow_newlines=True, max_length=NOTES_MAX, max_lines=10)
 
 
-SingleLineText = Annotated[str, StringConstraints(min_length=1, max_length=200), AfterValidator(_single_line)]
-AddressText = Annotated[str, StringConstraints(min_length=1, max_length=300), AfterValidator(_address)]
-NotesText = Annotated[str, StringConstraints(min_length=1, max_length=1000), AfterValidator(_notes)]
+SingleLineText = Annotated[
+    str, StringConstraints(min_length=1, max_length=SINGLE_LINE_MAX), AfterValidator(_single_line)
+]
+AddressText = Annotated[
+    str, StringConstraints(min_length=1, max_length=ADDRESS_MAX), AfterValidator(_address)
+]
+NotesText = Annotated[str, StringConstraints(min_length=1, max_length=NOTES_MAX), AfterValidator(_notes)]
 
 
 # Plain-function variants of the same rules, for input that does not arrive through the API
 # (management CLI) but still ends up on invoices.
-def validate_single_line(value: str, *, max_length: int = 200) -> str:
-    text = _single_line(value)
-    if len(text) > max_length:
-        raise ValueError(f"text longer than {max_length} characters")
-    return text
+def validate_single_line(value: str, *, max_length: int = SINGLE_LINE_MAX) -> str:
+    return _check_text(value, allow_newlines=False, max_length=max_length)
 
 
 def validate_address(value: str) -> str:
-    text = _address(value)
-    if len(text) > 300:
-        raise ValueError("address longer than 300 characters")
-    return text
+    return _address(value)
 
 
 _USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{2,63}")
@@ -244,7 +267,9 @@ class BuyerIn(StrictModel):
 
 
 MAX_BACKDATE = timedelta(days=365)
-MAX_FORWARD_DATE = timedelta(days=30)
+# An invoice is issued "today"; one day of tolerance covers clients in a time zone ahead of
+# the server (Poland vs. UTC around midnight). Post-dating further is not allowed.
+MAX_FORWARD_DATE = timedelta(days=1)
 MAX_SALE_DATE_OFFSET = timedelta(days=60)
 
 
@@ -263,7 +288,7 @@ class InvoiceCreate(StrictModel):
         today = date.today()
         issue = self.issue_date or today
         if not today - MAX_BACKDATE <= issue <= today + MAX_FORWARD_DATE:
-            raise ValueError("issue_date must be within the last 365 days or the next 30 days")
+            raise ValueError("issue_date must be within the last 365 days and not in the future")
         if self.sale_date is not None and not (
             issue - MAX_BACKDATE <= self.sale_date <= issue + MAX_SALE_DATE_OFFSET
         ):

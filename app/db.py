@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS invoices (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS ix_invoices_company_created ON invoices (company_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_invoices_company_issue ON invoices (company_id, issue_date);
 
 CREATE TABLE IF NOT EXISTS invoice_items (
     invoice_id             TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE,

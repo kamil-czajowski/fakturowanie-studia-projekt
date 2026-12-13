@@ -87,7 +87,7 @@ Bandit nie skanuje). Dlatego pipeline ma osobną bramkę
 | Podatności w zależnościach aplikacji (Python) | **0** |
 | Sekrety w warstwach obrazu | **0** |
 | Podatności z dostępną poprawką (dowolna ważność) | **0** → bramka `--ignore-unfixed --severity HIGH,CRITICAL` przechodzi |
-| Podatności bez poprawki w pakietach Debiana 13 obrazu bazowego | 89 HIGH, 130 MEDIUM, 58 LOW, 9 UNKNOWN (glibc, krb5, python3.13, sqlite3) |
+| Podatności bez poprawki w pakietach Debiana 13 obrazu bazowego | 34 HIGH, 122 MEDIUM, 57 LOW, 14 UNKNOWN (Debian 13.8, 13.12.2026; wcześniej 89 HIGH, 130 MEDIUM, 58 LOW, 9 UNKNOWN) |
 
 Podatności bez poprawki dotyczą bibliotek systemowych dystrybucji, dla których Debian nie
 wydał jeszcze łatek. Ryzyko jest świadomie zaakceptowane i ograniczone kontrolami
