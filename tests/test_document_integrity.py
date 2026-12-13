@@ -76,7 +76,7 @@ def test_renderer_fails_closed_on_unprintable_text() -> None:
 # --------------------------------------------------------- separators / combining ---
 
 
-@pytest.mark.parametrize("separator", [" ", " "])
+@pytest.mark.parametrize("separator", [chr(0x2028), chr(0x2029)])  # LINE / PARAGRAPH SEPARATOR
 def test_line_and_paragraph_separators_are_rejected(world: World, separator: str) -> None:
     response = _post(world, buyer={"name": f"Firma A{separator}Firma B", "address": "ul. A 1"})
     assert response.status_code == 422
