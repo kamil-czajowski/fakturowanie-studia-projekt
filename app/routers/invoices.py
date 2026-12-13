@@ -15,7 +15,13 @@ from app import repositories as repo
 from app.deps import AuthUser, DbConn, client_ip
 from app.logging_config import audit_event, security_event
 from app.schemas import InvoiceCreate, InvoiceOut, InvoicePage
-from app.services.invoices import CompanyAccessDeniedError, issue_invoice, to_detail, to_summary
+from app.services.invoices import (
+    CompanyAccessDeniedError,
+    InvoiceDateConflictError,
+    issue_invoice,
+    to_detail,
+    to_summary,
+)
 from app.services.storage import IntegrityError
 
 router = APIRouter(prefix="/api/v1/invoices", tags=["invoices"])
@@ -99,6 +105,12 @@ def create_invoice(
             client_ip=client_ip(request),
         )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found") from None
+    except InvoiceDateConflictError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="issue_date is earlier than the latest invoice of this company "
+            "(numbering must stay chronological)",
+        ) from None
 
     invoice = _invoice_or_404(conn, request, invoice_id, user.id)
     audit_event("invoice.issued", user_id=user.id, invoice_id=invoice_id, company_id=invoice["company_id"])

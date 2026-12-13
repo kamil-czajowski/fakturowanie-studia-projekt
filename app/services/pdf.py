@@ -8,6 +8,8 @@ Fix for SSRF in the PDF generator (Phase 1 fetched ``logo_url`` with ``urllib``)
   accidental ``image("http://...")`` or ``image("/etc/passwd")`` call fails closed;
 * user data is drawn as plain text (no HTML/Markdown interpretation), so injected markup
   such as ``<img src="http://169.254.169.254/...">`` is printed literally;
+* every text is checked against the glyphs of the embedded fonts before drawing - fpdf2
+  would silently drop unsupported characters and the PDF would differ from the records;
 * the document metadata does not disclose the library name/version.
 """
 
@@ -35,10 +37,11 @@ from fpdf.enums import (
 )
 from fpdf.fonts import FontFace
 
+from app.services.fonts import BOLD_FONT, FONTS_DIR, REGULAR_FONT, ensure_printable
 from app.services.money import format_amount, format_quantity
 
 FONT_FAMILY = "NotoSans"
-DEFAULT_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+DEFAULT_FONTS_DIR = FONTS_DIR
 
 ACCENT = (35, 64, 143)
 TEXT = (33, 37, 41)
@@ -150,13 +153,24 @@ class _InvoicePDF(FPDF):
 
 class InvoicePdfRenderer:
     def __init__(self, fonts_dir: Path = DEFAULT_FONTS_DIR) -> None:
-        self._regular = fonts_dir / "NotoSans-Regular.ttf"
-        self._bold = fonts_dir / "NotoSans-Bold.ttf"
+        self._fonts_dir = fonts_dir
+        self._regular = fonts_dir / REGULAR_FONT
+        self._bold = fonts_dir / BOLD_FONT
         for font in (self._regular, self._bold):
             if not font.is_file():
                 raise FileNotFoundError(f"missing font file: {font.name}")
 
+    def _ensure_printable(self, doc: InvoiceDocument) -> None:
+        """Fail closed instead of producing a document that silently omits characters."""
+        texts = [doc.number, doc.seller.name, doc.seller.address, doc.buyer.name, doc.buyer.address]
+        texts += [doc.notes or "", doc.bank_account or "", doc.payment_method_label]
+        for line in doc.lines:
+            texts += [line.description, line.unit, line.vat_label]
+        for text in texts:
+            ensure_printable(text, self._fonts_dir)
+
     def render(self, doc: InvoiceDocument) -> bytes:
+        self._ensure_printable(doc)
         pdf = _InvoicePDF(orientation="P", unit="mm", format="A4")
         pdf.resource_access_policy = ResourceAccessPolicy.NONE
         pdf.add_font(FONT_FAMILY, "", str(self._regular))

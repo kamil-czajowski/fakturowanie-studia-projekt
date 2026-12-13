@@ -136,6 +136,12 @@ def next_invoice_seq(conn: sqlite3.Connection, company_id: str, period: str) -> 
     return int(row[0])
 
 
+def latest_issue_date(conn: sqlite3.Connection, company_id: str) -> str | None:
+    """Issue date (ISO) of the company's most recent invoice. Call inside the write transaction."""
+    row = conn.execute("SELECT MAX(issue_date) FROM invoices WHERE company_id = ?", (company_id,)).fetchone()
+    return str(row[0]) if row[0] is not None else None
+
+
 def insert_invoice(conn: sqlite3.Connection, invoice: dict[str, Any]) -> None:
     conn.execute(
         "INSERT INTO invoices (id, company_id, number, period, seq, issue_date, sale_date, due_date, "

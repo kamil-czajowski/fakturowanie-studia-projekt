@@ -52,7 +52,7 @@ AI były weryfikowane i jakie błędy AI wyłapały narzędzia i testy. Zasada p
 > generyczne błędy, logi zdarzeń bezpieczeństwa, kwoty w Decimal. Do każdej luki dołącz
 > test regresyjny, który odtwarza atak.
 
-**Weryfikacja:** Semgrep i Bandit na nowym kodzie, 183 testy (206 po niezależnym przeglądzie — punkt 13 poniżej), skrypt
+**Weryfikacja:** Semgrep i Bandit na nowym kodzie, 183 testy (206 po niezależnym przeglądzie — punkt 13 poniżej, 224 po drugim — punkt 16), skrypt
 [`redteam/attack_demo.py`](../redteam/attack_demo.py) atakujący obie wersje.
 
 ---
@@ -98,6 +98,7 @@ przeoczony przez model i wykryty dopiero przez narzędzie, test lub przegląd cz
 | 13 | **Klasa DoS przeoczona przez autora i skanery**: zalew błędów walidacji przy logowaniu, Argon2 64 MiB × równoległe logowania, slowloris przy `limit_concurrency`, kosztowny progresywny JPEG, podmiana `{nb}` w PDF, okno odwołania tokenu | niezależny przegląd przez osobnego agenta bez dostępu do ustaleń autora (każde znalezisko odtworzone przez zespół) | restart kontenera (OOM) po kilku żądaniach, rozjazd dokumentu księgowego z danymi; poprawki i testy w `tests/test_resilience.py` |
 | 14 | Znaki RLO i U+2028 trafiły dosłownie do testów i dokumentacji (jak w punkcie 1) — a własny skan pomocniczy ich nie widział, bo dzielił tekst metodą `splitlines()`, która traktuje U+2028 jako koniec linii | nowa bramka `tools/check_invisible_chars.py` w CI i pre-commit | niewidoczne znaki w repozytorium mimo „zielonego” skanu |
 | 15 | Testy przechodziły lokalnie (`python -m pytest` dodaje katalog roboczy do `sys.path`), ale w CI (`pytest`) nie znajdowały pakietu `app` | pierwszy przebieg pipeline'u | brak bramki testów w CI; poprawka: `pythonpath = ["."]` w konfiguracji pytest i weryfikacja dokładnie tym poleceniem, które uruchamia CI |
+| 16 | **Drugi przegląd (grudzień 2026)**: limit długości sprawdzany przed normalizacją NFC (faktura zapisana, ale każdy odczyt `500`), znaki bez glifu po cichu pomijane w PDF („1中000” → „1000”), U+2028 w polach jednoliniowych, antydatowanie faktur do zamkniętych okresów, przestarzały digest obrazu bazowego (61 HIGH z poprawką), publikacja nieprzeskanowanego obrazu | ponowny przegląd kodu, PoC na żywym kontenerze, ponowne uruchomienie bramki Trivy | dokument księgowy niezgodny z danymi, nieczytelne faktury, obraz z łatwymi do załatania CVE w rejestrze; poprawki i testy w `tests/test_document_integrity.py` ([RAPORT 4.8](RAPORT.md#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)) |
 
 **Wniosek:** AI przyspiesza każdą fazę, ale bez warstwy weryfikacji (testy, kilka
 komplementarnych skanerów, atak dynamiczny, przegląd człowieka) wprowadza błędy z tą samą
