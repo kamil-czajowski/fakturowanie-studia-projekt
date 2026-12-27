@@ -92,21 +92,22 @@ class Session:
     def count(self, key: str) -> None:
         self.stats[key] = self.stats.get(key, 0) + 1
 
-    def login(self, user: str, password: str | None = None) -> bool:
+    def login(self, user: str, password: str | None = None) -> int:
+        """Log in and remember the token and companies; returns the HTTP status (200 = logged in)."""
         status, body = self.request(
             "POST", "/api/v1/auth/login", body={"username": user, "password": password or self.password}
         )
         if status != 200:
-            return False
+            return status
         self.tokens[user] = json.loads(body)["access_token"]
         status, body = self.request("GET", "/api/v1/auth/me", user=user)
         self.companies[user] = [c["id"] for c in json.loads(body)["companies"]]
-        return True
+        return 200
 
     def call(self, method: str, path: str, user: str, body: Any = None) -> tuple[int, bytes]:
         """Authenticated call; logs in again once if the 15-minute token expired."""
         status, data = self.request(method, path, user=user, body=body)
-        if status == 401 and self.login(user):
+        if status == 401 and self.login(user) == 200:
             status, data = self.request(method, path, user=user, body=body)
         return status, data
 
@@ -193,8 +194,19 @@ def main() -> int:
 
     session = Session(base_url=args.url.rstrip("/"), password=password)
     for user in USERS:
-        if not session.login(user):
-            print(f"Login of {user} failed - is the API running with demo data (INVOICE_SEED_DEMO_DATA)?")
+        try:
+            status = session.login(user)
+        except urllib.error.URLError as exc:
+            print(f"Cannot connect to {args.url} ({exc.reason}) - is the API running?")
+            return 1
+        if status == 429:
+            print(f"Login of {user} is rate limited (HTTP 429), e.g. after the attacks. Retry in a minute.")
+            return 1
+        if status != 200:
+            print(
+                f"Login of {user} failed (HTTP {status}) - check INVOICE_DEMO_PASSWORD and that the API "
+                "runs with demo data (INVOICE_SEED_DEMO_DATA)."
+            )
             return 1
 
     print(f"Ruch demo przez {args.duration} s na {args.url} (Ctrl+C przerywa)")
