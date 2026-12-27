@@ -307,8 +307,9 @@ Wszystkie skany, które blokują pipeline:
 make scan
 ```
 
-**Oczekiwane:** 0 znalezisk Semgrep i Bandit, 0 znanych podatności w zależnościach, brak
-wycieków sekretów, 0 podatności HIGH/CRITICAL z dostępną poprawką w obrazie.
+**Oczekiwane:** 0 znalezisk Semgrep i Bandit, brak podatności w zależnościach poza jednym
+udokumentowanym wyjątkiem (`1 ignored`, [RAPORT 5.5](RAPORT.md#55-wyniki-skanów-i-akceptacja-ryzyka)),
+brak wycieków sekretów, 0 podatności HIGH/CRITICAL z dostępną poprawką w obrazie.
 
 ## 8. Gdy coś nie działa
 
