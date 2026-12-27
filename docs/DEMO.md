@@ -273,9 +273,15 @@ for i in {1..7}; do
 done; echo
 ```
 
-Oczekiwane: `401 401 401 401 429 429 429`. Limit to 5 prób na minutę na konto i adres IP,
-liczone są też udane logowania. Konto Anny zostaje zablokowane na minutę: z kolejnym krokiem
-zaczekaj 60 s albo zaloguj się jako `celina`.
+Oczekiwane: najpierw `401`, potem `429`. Limit to 5 prób na minutę na konto i adres IP,
+a liczone są też udane logowania:
+
+- jeśli Anna nie logowała się w ostatniej minucie: `401 401 401 401 401 429 429`;
+- każde jej logowanie w ostatniej minucie (np. `ANNA=$(login anna)`) zabiera jedną próbę,
+  więc tuż po nim będzie `401 401 401 401 429 429 429`.
+
+Konto Anny zostaje zablokowane na minutę: z kolejnym krokiem zaczekaj 60 s albo zaloguj się
+jako `celina`. `make demo-traffic` też loguje Annę, więc przez tę minutę się nie uruchomi.
 
 **B8. Pełny zestaw ataków red team** (13 scenariuszy, ok. 30 s)
 
@@ -341,6 +347,7 @@ flowchart LR
 |---|---|
 | Pulpit pusty („No data”) | Sprawdź zakres czasu (Last 15 minutes) i logi zbieracza: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml logs alloy` |
 | `login` zwraca `null`, a każde żądanie `401` | Limit logowań po B7/B8. Odczekaj 60 s i zaloguj się ponownie |
+| `make demo-traffic`: `Login of … is rate limited (HTTP 429)` | Ten sam limit logowań. Odczekaj 60 s i uruchom ponownie |
 | `port is already allocated` | Port 8000 lub 3000 jest zajęty. Zobacz punkt 1 (`INVOICE_HTTP_PORT`, `GRAFANA_PORT`) |
 | Wiele `404` na `/api/state` | Odpytuje to inna aplikacja na komputerze. Wyłącz ją albo zmień port API |
 | Token wygasł (po 15 min) | `ANNA=$(login anna)` |

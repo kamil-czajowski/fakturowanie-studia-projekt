@@ -1431,7 +1431,7 @@
       "id": 27,
       "type": "table",
       "title": "Endpointy API — liczba żądań i p95",
-      "description": "95. percentyl czasu odpowiedzi (ms) dla tras API; identyfikatory UUID zastąpione {id}.",
+      "description": "Liczba żądań i 95. percentyl czasu odpowiedzi (ms) dla tras API; identyfikatory UUID zastąpione {id}.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -1450,6 +1450,16 @@
             "uid": "loki"
           },
           "expr": "quantile_over_time(0.95, {service=\"api\", logger=\"invoice.access\"} | json path, duration_ms | path=~\"^/api/v1/(auth/(login|logout|me)|companies(/[0-9a-f-]{36}(/logo)?)?|invoices(/[0-9a-f-]{36}(/pdf)?)?)$\" | label_format route=`{{ regexReplaceAll \"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\" .path \"{id}\" }}` | unwrap duration_ms [$__range]) by (route)",
+          "queryType": "instant",
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (route) (count_over_time({service=\"api\", logger=\"invoice.access\"} | json path | path=~\"^/api/v1/(auth/(login|logout|me)|companies(/[0-9a-f-]{36}(/logo)?)?|invoices(/[0-9a-f-]{36}(/pdf)?)?)$\" | label_format route=`{{ regexReplaceAll \"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\" .path \"{id}\" }}` [$__range]))",
           "queryType": "instant",
           "format": "table"
         }
@@ -1473,11 +1483,13 @@
             },
             "renameByName": {
               "route": "Endpoint",
+              "Value #B": "Liczba żądań",
               "Value #A": "p95 [ms]"
             },
             "indexByName": {
               "route": 0,
-              "Value #A": 1
+              "Value #B": 1,
+              "Value #A": 2
             }
           }
         },
