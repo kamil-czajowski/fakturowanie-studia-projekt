@@ -9,7 +9,7 @@
 | **Zespół** | Kamil Czajowski, Mateusz Niejadlik, Maciej Sołowij, Krzysztof Sypniewski |
 | **Repozytorium** | ten katalog: kod, `Dockerfile`, pipeline `.github/workflows/devsecops.yml`, dokumentacja `docs/` |
 | **Narzędzie AI** | Claude (Anthropic) w rolach Dev, Red Team (Sec) i Cloud Engineer (Ops) — dziennik: [ai-workflow.md](ai-workflow.md) |
-| **Stan na** | 13.12.2026 |
+| **Stan na** | 27.12.2026 |
 
 ---
 
@@ -503,7 +503,8 @@ odwołujący się do `@v0.x` wykonał kod atakującego. Wnioski zastosowane w pr
 |---|---|
 | Semgrep, Bandit (`app/`) | 0 |
 | Gitleaks (historia), Trivy `fs` (sekrety) | 0 |
-| pip-audit, Trivy `fs` (zależności) | 0 znanych podatności w 32 pakietach |
+| pip-audit (32 pakiety) | 1 znana podatność bez dostępnej poprawki: CVE-2026-137940 w Pillow, zaakceptowana (poniżej); poza nią 0 (stan 27.12.2026) |
+| Trivy `fs` (zależności, HIGH/CRITICAL) | 0 |
 | Trivy `config`, Hadolint, zizmor | 0 |
 | Trivy `image` — zależności aplikacji / sekrety | 0 / 0 |
 | Trivy `image` — podatności z dostępną poprawką | **0** (bramka przechodzi) |
@@ -517,6 +518,19 @@ rootfs, brak capabilities, użytkownik bez uprawnień, brak ruchu wychodzącego 
 Cotygodniowy skan i Dependabot (digesty obrazów bazowych) wychwytują poprawki od razu po
 publikacji. Alternatywą do rozważenia jest obraz bazowy z minimalną liczbą CVE (np. Wolfi/
 Chainguard) — kosztem mniejszej rozpoznawalności i polityki tagów.
+
+**Wyjątek w pip-audit: CVE-2026-137940 (Pillow 13.0.0, ważność średnia).** Podatność opublikowano
+22.12.2026, a wydania z poprawką jeszcze nie ma. pip-audit nie rozróżnia podatności z poprawką
+i bez niej, więc bramka zatrzymywałaby każdy build, choć nie ma czego zaktualizować.
+
+- **Na czym polega:** dzielenie `INT32_MIN` przez `-1` w module `ImageMath` przerywa proces (DoS).
+  Atakujący musi dostarczyć obraz w trybie `I`, np. spreparowany TIFF, a aplikacja musi wykonać
+  na nim takie działanie.
+- **Dlaczego nas nie dotyczy:** ani kod w `app/`, ani żadna inna zainstalowana biblioteka nie używa
+  `ImageMath`, a upload logo przyjmuje wyłącznie PNG i JPEG (`app/services/images.py`).
+- **Zakres wyjątku:** `--ignore-vuln` dla tego jednego identyfikatora, w pipeline i w `Makefile`.
+  Każda inna podatność nadal zatrzymuje build.
+- **Kiedy znika:** po wydaniu poprawionego Pillow. Wtedy aktualizujemy lock-file i usuwamy wyjątek.
 
 ---
 
@@ -748,6 +762,7 @@ weryfikuje podpis, odszyfrowuje fakturę i sprawdza skróty (`tests/fake_ksef.py
 | Brak MFA i SSO | logowanie przez IdP firmy (OIDC) z MFA; aplikacja przyjmuje wtedy tokeny IdP |
 | Rotacja klucza JWT unieważnia sesje | obsługa `kid` i dwóch aktywnych kluczy |
 | SQLite + EFS — jedna instancja zapisująca | migracja do RDS PostgreSQL + S3 Object Lock (warstwy przygotowane) |
+| CVE-2026-137940 w Pillow bez wydanej poprawki, wyłączone z bramki pip-audit (nieużywany moduł `ImageMath`, [5.5](#55-wyniki-skanów-i-akceptacja-ryzyka)) | aktualizacja Pillow i usunięcie wyjątku zaraz po wydaniu poprawki |
 | Podatności bez poprawek w bibliotekach Debiana obrazu bazowego | monitoring, szybkie przebudowy, ocena obrazu Wolfi/Chainguard |
 | Brak podpisu obrazu weryfikowanego przy wdrożeniu | cosign/AWS Signer + weryfikacja przed wdrożeniem (dla repozytoriów publicznych — keyless) |
 | KSeF tylko w środowisku testowym, bez faktur korygujących i kodu QR na PDF | przed produkcją: certyfikat KSeF każdej firmy w Secrets Manager, korekty (`KOR`), kod QR na wizualizacji, tryb offline na czas awarii |

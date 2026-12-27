@@ -87,8 +87,10 @@ sast-mvp: ## SAST of the Phase 1 MVP (expected to report findings)
 	-docker run --rm -v "$(CURDIR):/src:ro" -w /src $(SEMGREP_IMAGE) semgrep scan --metrics=off \
 		--config p/python --config p/owasp-top-ten --config p/security-audit --config p/jwt phase1-vulnerable
 
+# CVE-2026-137940: accepted risk, no fixed Pillow release yet (docs/RAPORT.md, 5.5)
 sca: ## Dependency audit (known CVEs) of the hash-pinned lock file
-	$(BIN)/pip-audit --strict --disable-pip --no-deps --require-hashes -r requirements.txt
+	$(BIN)/pip-audit --strict --disable-pip --no-deps --require-hashes \
+		--ignore-vuln CVE-2026-137940 -r requirements.txt
 
 secret-scan: ## Gitleaks over the whole git history
 	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e GIT_CONFIG_COUNT=1 \

@@ -74,7 +74,7 @@ Bandit nie skanuje). Dlatego pipeline ma osobną bramkę
 | Narzędzie | Zakres | Wynik |
 |---|---|---|
 | Gitleaks 8.30.1 | cała historia git + pliki repozytorium | **brak wycieków** |
-| pip-audit | `requirements.txt` (32 pakiety z hashami SHA-256) | **0 znanych podatności** |
+| pip-audit | `requirements.txt` (32 pakiety z hashami SHA-256) | **0 znanych podatności** (13.12.2026); od 22.12.2026 jedna bez poprawki, CVE-2026-137940 w Pillow — zaakceptowana, [RAPORT 5.5](../RAPORT.md#55-wyniki-skanów-i-akceptacja-ryzyka) |
 | Trivy 0.76.2 `fs` | lock-file, sekrety, `Dockerfile` | **0 / 0 / 0** |
 | Trivy 0.76.2 `config` | `Dockerfile` | **0 błędów konfiguracji** |
 | Hadolint 2.15.1 | `Dockerfile` | **0 ostrzeżeń** |
