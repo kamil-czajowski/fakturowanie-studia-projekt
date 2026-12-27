@@ -44,7 +44,7 @@ Jeśli `python3 --version` pokazuje inną wersję niż 3.13, użyj `make install
 make test
 ```
 
-**Oczekiwane:** `260 passed` i pokrycie około 97%. Testy nie łączą się z Internetem. KSeF
+**Oczekiwane:** `267 passed` i pokrycie około 97%. Testy nie łączą się z Internetem. KSeF
 zastępuje w nich atrapa ([`tests/fake_ksef.py`](../tests/fake_ksef.py)), która naprawdę
 weryfikuje podpis, odszyfrowuje fakturę i sprawdza ją oficjalnym schematem.
 

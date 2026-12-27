@@ -1,0 +1,16 @@
+{
+  "company_id": "WSTAW_ID_FIRMY",
+  "buyer": {
+    "name": "Gamma Software Sp. z o.o.",
+    "nip": "1112223332",
+    "address": "ul. Długa 1\n80-827 Gdańsk"
+  },
+  "payment_days": 14,
+  "payment_method": "transfer",
+  "notes": "Zamówienie nr ZAM/2026/12/07. Dziękujemy za współpracę!",
+  "items": [
+    {"description": "Audyt bezpieczeństwa aplikacji", "quantity": "1", "unit": "usł.", "unit_price_net": "4500.00", "vat_rate": "23"},
+    {"description": "Konsultacje DevSecOps", "quantity": "6", "unit": "h", "unit_price_net": "250.00", "vat_rate": "23"},
+    {"description": "Podręcznik bezpiecznego kodowania", "quantity": "2", "unit": "szt.", "unit_price_net": "79.00", "vat_rate": "5"}
+  ]
+}

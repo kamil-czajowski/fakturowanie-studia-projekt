@@ -1,0 +1,123 @@
+# Observability for the local / demo deployment: Grafana dashboard fed by the API's JSON logs.
+#
+#   make monitoring-up      (= docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up)
+#
+#   api ──stdout (JSON)──► Docker ──► docker-proxy (read-only allow-list) ──► Alloy ──► Loki ──► Grafana
+#
+# The same least-privilege rules as for the API apply: images pinned by digest, read-only root
+# filesystems, no capabilities, no-new-privileges, internal networks without Internet access,
+# Grafana published on 127.0.0.1 only, its admin password read from a secret file.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  docker-proxy:
+    <<: *hardening
+    image: tecnativa/docker-socket-proxy:lts@sha256:411fc62cb99f22a1f50d65d8afee6d8c45de5924fa716d1897bcadb5b8bbe19f
+    # Own allow-list instead of the image's template (see monitoring/docker-proxy/haproxy.cfg).
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/read-only.cfg"]
+    # root is needed to open the Docker socket (owned by root, mode 660); all capabilities dropped.
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./monitoring/docker-proxy/haproxy.cfg:/usr/local/etc/haproxy/read-only.cfg:ro
+    tmpfs:
+      - /tmp:size=1m,noexec,nosuid,nodev
+    mem_limit: 64m
+    pids_limit: 64
+    networks: [docker-api]
+
+  alloy:
+    <<: *hardening
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
+    user: "473:473" # "alloy" user of the image
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy/data
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    mem_limit: 256m
+    pids_limit: 128
+    depends_on: [docker-proxy, loki]
+    networks: [docker-api, monitoring]
+
+  loki:
+    <<: *hardening
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    user: "10001:10001"
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./monitoring/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    mem_limit: 512m
+    pids_limit: 256
+    networks: [monitoring]
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    user: "472:0"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # No outbound calls: usage stats, update checks, news feed, plugin pre-installation.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/invoice-service.json
+      GF_LOG_LEVEL: warn
+    secrets:
+      - grafana_admin_password
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    mem_limit: 512m
+    pids_limit: 256
+    depends_on: [loki]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    networks: [monitoring, grafana-ui]
+
+secrets:
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
+
+volumes:
+  alloy-data:
+  loki-data:
+  grafana-data:
+
+networks:
+  # internal: no route to the Internet, reachable only by the listed services
+  docker-api:
+    internal: true
+  monitoring:
+    internal: true
+  # only to publish Grafana's port on the loopback interface
+  grafana-ui: {}

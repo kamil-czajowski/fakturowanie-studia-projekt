@@ -31,6 +31,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]  # Polish text legitimately uses non-ASC
 "tests/**" = ["S101", "S105", "S106", "S108"]
 "redteam/**" = ["S105", "S106", "S310", "T201"]
 "tools/**" = ["T201"]
+"demo/**" = ["S105", "S106", "S310", "S311", "T201"]  # demo: deliberately wrong credentials, urllib, non-crypto randomness
 
 [tool.ruff.format]
 quote-style = "double"
