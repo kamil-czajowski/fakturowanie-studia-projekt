@@ -20,8 +20,13 @@ HADOLINT_IMAGE := ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3f
 LOCAL_ENV := INVOICE_SECRETS_DIR=secrets INVOICE_DATABASE_PATH=var/invoices.db \
 	INVOICE_STORAGE_DIR=var/invoices INVOICE_SEED_DEMO_DATA=true
 
+# KSeF runs use their own database: demo companies get random tax numbers there, because the
+# test environment is shared and rejects a repeated seller NIP + invoice number.
+KSEF_ENV := INVOICE_KSEF_ENV=test INVOICE_DATABASE_PATH=var/ksef/invoices.db \
+	INVOICE_STORAGE_DIR=var/ksef/invoices
+
 .DEFAULT_GOAL := help
-.PHONY: help install lock secrets dev run vuln-run test test-mvp lint sast sast-mvp sca secret-scan \
+.PHONY: help install lock secrets dev dev-ksef ksef-worker compose-up-ksef run vuln-run test test-mvp lint sast sast-mvp sca secret-scan \
 	docker-build docker-scan iac-scan scan compose-up compose-down redteam clean \
 	monitoring-up monitoring-down demo-traffic demo-attacks
 
@@ -50,6 +55,14 @@ secrets: ## Generate local secrets in ./secrets (git-ignored)
 dev: secrets ## Run the secure API with Swagger UI on http://127.0.0.1:8000/docs
 	@mkdir -p var
 	$(LOCAL_ENV) INVOICE_APP_ENV=development $(BIN)/python -m app
+
+dev-ksef: secrets ## Like `dev`, with sending to the KSeF TEST environment enabled
+	@mkdir -p var/ksef
+	$(LOCAL_ENV) $(KSEF_ENV) INVOICE_APP_ENV=development $(BIN)/python -m app
+
+ksef-worker: ## Send the invoices queued in `dev-ksef` to KSeF TEST (second terminal)
+	@mkdir -p var/ksef
+	$(KSEF_ENV) INVOICE_APP_ENV=development $(BIN)/python -m app ksef-worker
 
 run: secrets ## Run the secure API production-like (staging) on http://127.0.0.1:8000
 	@mkdir -p var
@@ -81,8 +94,10 @@ sast-mvp: ## SAST of the Phase 1 MVP (expected to report findings)
 	-docker run --rm -v "$(CURDIR):/src:ro" -w /src $(SEMGREP_IMAGE) semgrep scan --metrics=off \
 		--config p/python --config p/owasp-top-ten --config p/security-audit --config p/jwt phase1-vulnerable
 
+# CVE-2026-137940: accepted risk, no fixed Pillow release yet (docs/RAPORT.md, 5.5)
 sca: ## Dependency audit (known CVEs) of the hash-pinned lock file
-	$(BIN)/pip-audit --strict --disable-pip --no-deps --require-hashes -r requirements.txt
+	$(BIN)/pip-audit --strict --disable-pip --no-deps --require-hashes \
+		--ignore-vuln CVE-2026-137940 -r requirements.txt
 
 secret-scan: ## Gitleaks over the whole git history
 	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e GIT_CONFIG_COUNT=1 \
@@ -109,8 +124,13 @@ compose-up: secrets ## Start the hardened container (read-only, non-root, no cap
 	docker compose up --build -d
 	@echo "API: http://127.0.0.1:8000  (docker compose logs -f api)"
 
-compose-down: ## Stop the container (keeps the data volume)
+compose-up-ksef: secrets ## Start the API and the KSeF TEST worker as two hardened containers
+	INVOICE_KSEF_ENV=test docker compose -p invoice-service-ksef --profile ksef up --build -d
+	@echo "API: http://127.0.0.1:8000  (docker compose -p invoice-service-ksef logs -f ksef-worker)"
+
+compose-down: ## Stop the containers (keeps the data volumes)
 	docker compose down
+	docker compose -p invoice-service-ksef --profile ksef down
 
 monitoring-up: secrets ## Start API + Grafana/Loki/Alloy (dashboard on http://127.0.0.1:3000)
 	$(MONITORING) up --build -d

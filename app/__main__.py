@@ -7,6 +7,7 @@
     python -m app create-user --username ... --full-name ... [--password-stdin]
     python -m app assign --username ... --nip ...
     python -m app seed-demo          # non-production only, uses INVOICE_DEMO_PASSWORD
+    python -m app ksef-worker [--once]  # sends queued invoices, needs INVOICE_KSEF_ENV=test
 
 Passwords are never accepted as command-line arguments (they would end up in shell
 history and in the process list) - they are read with getpass or from stdin.
@@ -24,7 +25,7 @@ import uuid
 from collections.abc import Sequence
 from contextlib import closing
 
-from app.config import MIN_PASSWORD_LENGTH, get_settings
+from app.config import MIN_PASSWORD_LENGTH, WorkerSettings, get_settings
 
 
 def _serve() -> int:
@@ -66,6 +67,12 @@ def _healthcheck() -> int:
     finally:
         connection.close()
     return 0 if healthy else 1
+
+
+def _ksef_worker(*, once: bool) -> int:
+    from app.ksef.worker import run_worker
+
+    return run_worker(WorkerSettings(), once=once)
 
 
 def _read_password(from_stdin: bool) -> str:
@@ -146,6 +153,7 @@ def _manage(args: argparse.Namespace) -> int:
                 password=settings.demo_password.get_secret_value(),
                 storage=InvoiceStorage(settings.storage_dir),
                 renderer=InvoicePdfRenderer(),
+                random_nips=settings.ksef_enabled,
             )
             print("Demo data created" if seeded else "Database already contains users - skipped")
     return 0
@@ -170,6 +178,8 @@ def build_parser() -> argparse.ArgumentParser:
     assign.add_argument("--username", required=True)
     assign.add_argument("--nip", required=True)
     sub.add_parser("seed-demo", help="create demo data (non-production only)")
+    ksef = sub.add_parser("ksef-worker", help="send queued invoices to KSeF")
+    ksef.add_argument("--once", action="store_true", help="process the queue once and exit")
     return parser
 
 
@@ -183,6 +193,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _serve()
     if command == "healthcheck":
         return _healthcheck()
+    if command == "ksef-worker":
+        return _ksef_worker(once=args.once)
     try:
         return _manage(args)
     except ValueError as exc:  # validation errors: a clear message instead of a traceback

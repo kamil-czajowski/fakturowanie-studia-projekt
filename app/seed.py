@@ -6,12 +6,16 @@ Two tenants are created to demonstrate tenant isolation:
 * ``bartek`` - accountant of Beta Logistics only,
 * ``celina`` - accounting office serving both companies.
 
+When the KSeF test environment is enabled the companies get random tax numbers: that
+environment is shared by all integrators and rejects a repeated seller NIP + invoice number.
+
 All demo users share the password from ``INVOICE_DEMO_PASSWORD``; seeding is refused in
 production (see ``config.Settings``).
 """
 
 from __future__ import annotations
 
+import secrets
 import sqlite3
 import uuid
 from datetime import date, timedelta
@@ -19,7 +23,7 @@ from typing import Any
 
 from app import repositories as repo
 from app.db import transaction
-from app.schemas import InvoiceCreate
+from app.schemas import InvoiceCreate, validate_nip
 from app.security.passwords import hash_password
 from app.services.invoices import issue_invoice
 from app.services.pdf import InvoicePdfRenderer
@@ -45,6 +49,16 @@ DEMO_USERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("bartek", "Bartłomiej Wiśniewski", ("beta",)),
     ("celina", "Celina Zielińska", ("alfa", "beta")),
 )
+
+
+def random_nip() -> str:
+    """A fictional tax number with a valid checksum (first three digits without zeros)."""
+    while True:
+        prefix = "".join(str(1 + secrets.randbelow(9)) for _ in range(3))
+        try:
+            return validate_nip(f"{prefix}{secrets.randbelow(10**7):07d}")
+        except ValueError:
+            continue
 
 
 def _demo_invoices(today: date) -> list[tuple[str, str, dict[str, Any]]]:
@@ -130,6 +144,7 @@ def _demo_invoices(today: date) -> list[tuple[str, str, dict[str, Any]]]:
                         "vat_rate": "8",
                     },
                 ],
+                "vat_exemption_basis": "art. 43 ust. 1 pkt 37 ustawy o VAT",
             },
         ),
         (
@@ -162,6 +177,7 @@ def seed_demo(
     password: str,
     storage: InvoiceStorage,
     renderer: InvoicePdfRenderer,
+    random_nips: bool = False,
 ) -> bool:
     """Create demo tenants, users and invoices. Idempotent: does nothing if users exist."""
     company_ids = {key: str(uuid.uuid4()) for key in DEMO_COMPANIES}
@@ -172,7 +188,8 @@ def seed_demo(
         if repo.count_users(conn) > 0:
             return False
         for key, company in DEMO_COMPANIES.items():
-            repo.create_company(conn, company_id=company_ids[key], **company)
+            nip = random_nip() if random_nips else company["nip"]
+            repo.create_company(conn, company_id=company_ids[key], **{**company, "nip": nip})
         for username, full_name, companies in DEMO_USERS:
             repo.create_user(
                 conn,

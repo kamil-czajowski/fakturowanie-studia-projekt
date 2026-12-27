@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     buyer_nip           TEXT,
     buyer_address       TEXT NOT NULL,
     notes               TEXT,
+    vat_exemption_basis TEXT,
     currency            TEXT NOT NULL DEFAULT 'PLN',
     total_net_grosze    INTEGER NOT NULL,
     total_vat_grosze    INTEGER NOT NULL,
@@ -66,6 +67,24 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 CREATE INDEX IF NOT EXISTS ix_invoices_company_created ON invoices (company_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_invoices_company_issue ON invoices (company_id, issue_date);
+
+-- Queue and result of sending an invoice to KSeF. The exact XML is stored, because KSeF
+-- identifies a document by its SHA-256: a retry must send the very same bytes.
+CREATE TABLE IF NOT EXISTS ksef_submissions (
+    invoice_id       TEXT PRIMARY KEY REFERENCES invoices (id) ON DELETE CASCADE,
+    environment      TEXT NOT NULL,
+    status           TEXT NOT NULL CHECK (status IN ('pending', 'sent', 'accepted', 'rejected')),
+    xml              BLOB NOT NULL,
+    session_ref      TEXT,
+    invoice_ref      TEXT,
+    ksef_number      TEXT,
+    upo              BLOB,
+    last_error       TEXT,
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at  TEXT NOT NULL,
+    requested_by     TEXT NOT NULL REFERENCES users (id),
+    updated_at       TEXT NOT NULL
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS invoice_items (
     invoice_id             TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE,
@@ -104,6 +123,15 @@ def init_db(path: Path) -> None:
     with closing(connect(path)) as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after the first release to databases created before it."""
+    with transaction(conn, immediate=True):
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(invoices)")}
+        if "vat_exemption_basis" not in columns:
+            conn.execute("ALTER TABLE invoices ADD COLUMN vat_exemption_basis TEXT")
 
 
 @contextmanager

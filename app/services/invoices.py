@@ -163,6 +163,7 @@ def issue_invoice(
                 total_gross_grosze=to_grosze(totals.gross),
                 currency="PLN",
                 notes=payload.notes,
+                vat_exemption_basis=payload.vat_exemption_basis,
                 logo_png=repo.get_company_logo(conn, company_id),
             )
             stored = storage.save(renderer.render(document))
@@ -184,6 +185,7 @@ def issue_invoice(
                     "buyer_nip": payload.buyer.nip,
                     "buyer_address": payload.buyer.address,
                     "notes": payload.notes,
+                    "vat_exemption_basis": payload.vat_exemption_basis,
                     "currency": "PLN",
                     "total_net_grosze": to_grosze(totals.net),
                     "total_vat_grosze": to_grosze(totals.vat),
@@ -238,7 +240,8 @@ def to_summary(row: sqlite3.Row) -> InvoiceSummaryOut:
     )
 
 
-def to_detail(row: sqlite3.Row, items: list[sqlite3.Row]) -> InvoiceOut:
+def stored_totals(items: list[sqlite3.Row]) -> Totals:
+    """Recalculate lines and VAT groups of an already issued invoice from its stored items."""
     # Rows come from our own database and were validated when the invoice was issued.
     # model_construct: re-validating them here would turn any later tightening of the input
     # rules into a permanent 500 for every existing invoice that no longer passes them.
@@ -252,7 +255,11 @@ def to_detail(row: sqlite3.Row, items: list[sqlite3.Row]) -> InvoiceOut:
         )
         for item in items
     ]
-    totals = calculate_totals(item_models)
+    return calculate_totals(item_models)
+
+
+def to_detail(row: sqlite3.Row, items: list[sqlite3.Row]) -> InvoiceOut:
+    totals = stored_totals(items)
     return InvoiceOut(
         id=row["id"],
         number=row["number"],
@@ -263,6 +270,7 @@ def to_detail(row: sqlite3.Row, items: list[sqlite3.Row]) -> InvoiceOut:
         due_date=row["due_date"],
         payment_method=PaymentMethod(row["payment_method"]),
         notes=row["notes"],
+        vat_exemption_basis=row["vat_exemption_basis"],
         items=[
             InvoiceItemOut(
                 position=item["position"],

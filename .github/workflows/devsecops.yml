@@ -192,9 +192,13 @@ jobs:
           cache-dependency-path: requirements-dev.txt
 
       - name: pip-audit - known vulnerabilities in the locked dependencies
+        # Accepted risk, one advisory only (docs/RAPORT.md, 5.5): CVE-2026-137940 crashes
+        # Pillow's ImageMath, which this service never uses, and no fixed release exists yet.
+        # Remove --ignore-vuln (here and in the Makefile) once Pillow ships a fix.
         run: |
           python -m pip install --require-hashes -r requirements-dev.txt
-          pip-audit --strict --disable-pip --no-deps --require-hashes -r requirements.txt
+          pip-audit --strict --disable-pip --no-deps --require-hashes \
+            --ignore-vuln CVE-2026-137940 -r requirements.txt
 
       - name: Trivy fs - dependencies, secrets and Dockerfile misconfigurations
         run: |

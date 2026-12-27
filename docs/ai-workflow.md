@@ -52,7 +52,7 @@ AI były weryfikowane i jakie błędy AI wyłapały narzędzia i testy. Zasada p
 > generyczne błędy, logi zdarzeń bezpieczeństwa, kwoty w Decimal. Do każdej luki dołącz
 > test regresyjny, który odtwarza atak.
 
-**Weryfikacja:** Semgrep i Bandit na nowym kodzie, 183 testy (206 po niezależnym przeglądzie — punkt 13 poniżej, 224 po drugim — punkt 16), skrypt
+**Weryfikacja:** Semgrep i Bandit na nowym kodzie, 183 testy (206 po niezależnym przeglądzie — punkt 13 poniżej, 224 po drugim — punkt 16, 260 po integracji z KSeF — punkty 17–19), skrypt
 [`redteam/attack_demo.py`](../redteam/attack_demo.py) atakujący obie wersje.
 
 ---
@@ -73,6 +73,20 @@ AI były weryfikowane i jakie błędy AI wyłapały narzędzia i testy. Zasada p
 
 **Weryfikacja:** Hadolint, Trivy `config`/`image`, zizmor (audyt workflow), lokalne
 uruchomienie kontenera i sprawdzenie od środka (UID, capabilities, zapis na dysk).
+
+---
+
+## Rozszerzenie — integracja z KSeF (grudzień 2026)
+
+**Zadanie:** podłączyć serwis do testowego KSeF na osobnej gałęzi, bez prawdziwych danych
+i bez osłabienia ochrony przed SSRF: zalogować się, wysłać fikcyjną fakturę i odebrać numer KSeF.
+
+**Wynik:** [`app/ksef/`](../app/ksef), [`app/routers/ksef.py`](../app/routers/ksef.py), opis
+techniczny w [KSEF.md](KSEF.md).
+**Weryfikacja:** specyfikacja i schematy wzięte z oficjalnego repozytorium Ministerstwa, a nie
+z wiedzy modelu; 36 testów z atrapą KSeF; celowe psucie kodu (10 zmian), żeby sprawdzić, czy
+testy to wykryją; prawdziwe wysyłki na środowisko TEST, także z kontenerów; instrukcja
+[TESTOWANIE.md](TESTOWANIE.md) wykonana polecenie po poleceniu.
 
 ---
 
@@ -99,6 +113,9 @@ przeoczony przez model i wykryty dopiero przez narzędzie, test lub przegląd cz
 | 14 | Znaki RLO i U+2028 trafiły dosłownie do testów i dokumentacji (jak w punkcie 1) — a własny skan pomocniczy ich nie widział, bo dzielił tekst metodą `splitlines()`, która traktuje U+2028 jako koniec linii | nowa bramka `tools/check_invisible_chars.py` w CI i pre-commit | niewidoczne znaki w repozytorium mimo „zielonego” skanu |
 | 15 | Testy przechodziły lokalnie (`python -m pytest` dodaje katalog roboczy do `sys.path`), ale w CI (`pytest`) nie znajdowały pakietu `app` | pierwszy przebieg pipeline'u | brak bramki testów w CI; poprawka: `pythonpath = ["."]` w konfiguracji pytest i weryfikacja dokładnie tym poleceniem, które uruchamia CI |
 | 16 | **Drugi przegląd (grudzień 2026)**: limit długości sprawdzany przed normalizacją NFC (faktura zapisana, ale każdy odczyt `500`), znaki bez glifu po cichu pomijane w PDF („1中000” → „1000”), U+2028 w polach jednoliniowych, antydatowanie faktur do zamkniętych okresów, przestarzały digest obrazu bazowego (61 HIGH z poprawką), publikacja nieprzeskanowanego obrazu | ponowny przegląd kodu, PoC na żywym kontenerze, ponowne uruchomienie bramki Trivy | dokument księgowy niezgodny z danymi, nieczytelne faktury, obraz z łatwymi do załatania CVE w rejestrze; poprawki i testy w `tests/test_document_integrity.py` ([RAPORT 4.8](RAPORT.md#48-drugi-przegląd-bezpieczeństwa-grudzień-2026)) |
+| 17 | Klucz do podpisu logowania w KSeF na krzywej P-256 | Semgrep (`insufficient-ec-key-size`) | czerwona bramka SAST; poprawka: P-384, sprawdzone logowaniem do KSeF TEST |
+| 18 | Faktura, na którą KSeF stale odpowiada błędem, blokowała odbiór wyników pozostałych faktur tej samej firmy | przegląd kodu workera, potem test `test_one_broken_invoice_does_not_block_the_others` | faktury przyjęte przez KSeF bez numeru i UPO w systemie |
+| 19 | Testy nie wykrywały usunięcia filtra firmy z zapytania o status KSeF, bo zasłaniała je wcześniejsza kontrola dostępu | celowe psucie kodu (9 z 10 zmian wykrytych) | druga warstwa ochrony przed IDOR mogłaby zniknąć niezauważona; dodany `test_submission_query_is_scoped_to_the_users_companies` |
 
 **Wniosek:** AI przyspiesza każdą fazę, ale bez warstwy weryfikacji (testy, kilka
 komplementarnych skanerów, atak dynamiczny, przegląd człowieka) wprowadza błędy z tą samą

@@ -145,10 +145,11 @@ def latest_issue_date(conn: sqlite3.Connection, company_id: str) -> str | None:
 def insert_invoice(conn: sqlite3.Connection, invoice: dict[str, Any]) -> None:
     conn.execute(
         "INSERT INTO invoices (id, company_id, number, period, seq, issue_date, sale_date, due_date, "
-        "payment_method, buyer_name, buyer_nip, buyer_address, notes, currency, total_net_grosze, "
-        "total_vat_grosze, total_gross_grosze, pdf_file, pdf_sha256, created_by, created_at) "
+        "payment_method, buyer_name, buyer_nip, buyer_address, notes, vat_exemption_basis, currency, "
+        "total_net_grosze, total_vat_grosze, total_gross_grosze, pdf_file, pdf_sha256, "
+        "created_by, created_at) "
         "VALUES (:id, :company_id, :number, :period, :seq, :issue_date, :sale_date, :due_date, "
-        ":payment_method, :buyer_name, :buyer_nip, :buyer_address, :notes, :currency, "
+        ":payment_method, :buyer_name, :buyer_nip, :buyer_address, :notes, :vat_exemption_basis, :currency, "
         ":total_net_grosze, :total_vat_grosze, :total_gross_grosze, :pdf_file, :pdf_sha256, "
         ":created_by, :created_at)",
         invoice,
@@ -168,6 +169,7 @@ def get_invoice_for_user(conn: sqlite3.Connection, invoice_id: str, user_id: str
     row: sqlite3.Row | None = conn.execute(
         "SELECT i.id, i.company_id, c.name AS company_name, i.number, i.issue_date, i.sale_date, "
         "i.due_date, i.payment_method, i.buyer_name, i.buyer_nip, i.buyer_address, i.notes, "
+        "i.vat_exemption_basis, "
         "i.currency, i.total_net_grosze, i.total_vat_grosze, i.total_gross_grosze, "
         "i.pdf_file, i.pdf_sha256, i.created_at "
         "FROM invoices AS i "
@@ -262,3 +264,108 @@ def is_token_revoked(conn: sqlite3.Connection, jti: str) -> bool:
 
 def purge_expired_tokens(conn: sqlite3.Connection, now: int) -> None:
     conn.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now,))
+
+
+# ---------------------------------------------------------------- KSeF submissions ---
+
+_KSEF_SELECT = (
+    "SELECT s.invoice_id, s.environment, s.status, s.xml, s.session_ref, s.invoice_ref, s.ksef_number, "
+    "s.upo, s.last_error, s.attempts, s.updated_at, i.number, i.issue_date, c.nip "
+    "FROM ksef_submissions AS s "
+    "JOIN invoices AS i ON i.id = s.invoice_id "
+    "JOIN companies AS c ON c.id = i.company_id "
+)
+
+
+def get_ksef_submission_for_user(
+    conn: sqlite3.Connection, invoice_id: str, user_id: str
+) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = conn.execute(
+        _KSEF_SELECT + "JOIN user_companies AS uc ON uc.company_id = i.company_id "
+        "WHERE s.invoice_id = ? AND uc.user_id = ?",
+        (invoice_id, user_id),
+    ).fetchone()
+    return row
+
+
+def get_ksef_submission(conn: sqlite3.Connection, invoice_id: str) -> sqlite3.Row | None:
+    """Unscoped - for the KSeF worker and for use after the caller's access was verified."""
+    row: sqlite3.Row | None = conn.execute(_KSEF_SELECT + "WHERE s.invoice_id = ?", (invoice_id,)).fetchone()
+    return row
+
+
+def queue_ksef_submission(
+    conn: sqlite3.Connection, *, invoice_id: str, environment: str, xml: bytes, user_id: str
+) -> None:
+    """Add a document to the queue; a previously rejected one starts over with the new XML."""
+    now = utc_now_iso()
+    conn.execute(
+        "INSERT OR REPLACE INTO ksef_submissions "
+        "(invoice_id, environment, status, xml, next_attempt_at, requested_by, updated_at) "
+        "VALUES (?, ?, 'pending', ?, ?, ?, ?)",
+        (invoice_id, environment, xml, now, user_id, now),
+    )
+
+
+def due_ksef_submissions(conn: sqlite3.Connection, environment: str) -> list[sqlite3.Row]:
+    """Documents waiting to be sent, waiting for a result, or accepted but without a UPO yet."""
+    return conn.execute(
+        "SELECT s.invoice_id, c.nip "
+        "FROM ksef_submissions AS s "
+        "JOIN invoices AS i ON i.id = s.invoice_id "
+        "JOIN companies AS c ON c.id = i.company_id "
+        "WHERE s.environment = ? AND s.next_attempt_at <= ? "
+        "AND (s.status IN ('pending', 'sent') OR (s.status = 'accepted' AND s.upo IS NULL)) "
+        "ORDER BY c.nip, i.period, i.seq LIMIT 500",
+        (environment, utc_now_iso()),
+    ).fetchall()
+
+
+def mark_ksef_sent(conn: sqlite3.Connection, invoice_id: str, session_ref: str, invoice_ref: str) -> None:
+    conn.execute(
+        "UPDATE ksef_submissions SET status = 'sent', session_ref = ?, invoice_ref = ?, "
+        "last_error = NULL, updated_at = ? WHERE invoice_id = ?",
+        (session_ref, invoice_ref, utc_now_iso(), invoice_id),
+    )
+
+
+def mark_ksef_accepted(conn: sqlite3.Connection, invoice_id: str, session_ref: str, ksef_number: str) -> None:
+    conn.execute(
+        "UPDATE ksef_submissions SET status = 'accepted', session_ref = ?, ksef_number = ?, "
+        "last_error = NULL, updated_at = ? WHERE invoice_id = ?",
+        (session_ref, ksef_number, utc_now_iso(), invoice_id),
+    )
+
+
+def mark_ksef_rejected(conn: sqlite3.Connection, invoice_id: str, error: str) -> None:
+    conn.execute(
+        "UPDATE ksef_submissions SET status = 'rejected', last_error = ?, updated_at = ? "
+        "WHERE invoice_id = ?",
+        (error, utc_now_iso(), invoice_id),
+    )
+
+
+def mark_ksef_unsent(conn: sqlite3.Connection, invoice_id: str) -> None:
+    """KSeF gave up on the document for internal reasons - it has to be sent again."""
+    conn.execute(
+        "UPDATE ksef_submissions SET status = 'pending', session_ref = NULL, invoice_ref = NULL, "
+        "updated_at = ? WHERE invoice_id = ?",
+        (utc_now_iso(), invoice_id),
+    )
+
+
+def postpone_ksef_submission(
+    conn: sqlite3.Connection, invoice_id: str, *, error: str, next_attempt_at: str
+) -> None:
+    conn.execute(
+        "UPDATE ksef_submissions SET attempts = attempts + 1, last_error = ?, next_attempt_at = ?, "
+        "updated_at = ? WHERE invoice_id = ?",
+        (error, next_attempt_at, utc_now_iso(), invoice_id),
+    )
+
+
+def save_ksef_upo(conn: sqlite3.Connection, invoice_id: str, upo: bytes) -> None:
+    conn.execute(
+        "UPDATE ksef_submissions SET upo = ?, last_error = NULL, updated_at = ? WHERE invoice_id = ?",
+        (upo, utc_now_iso(), invoice_id),
+    )

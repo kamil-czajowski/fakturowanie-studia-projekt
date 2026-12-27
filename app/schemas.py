@@ -22,7 +22,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -281,7 +281,19 @@ class InvoiceCreate(StrictModel):
     payment_days: int = Field(default=14, ge=0, le=120)
     payment_method: PaymentMethod = PaymentMethod.TRANSFER
     notes: NotesText | None = None
+    # Legal basis of the exemption, required on invoices with "zw" items (art. 106e ust. 1 pkt 19).
+    vat_exemption_basis: SingleLineText | None = None
     items: list[InvoiceItemIn] = Field(min_length=1, max_length=50)
+
+    @property
+    def has_exempt_items(self) -> bool:
+        return any(item.vat_rate == VatRate.ZW for item in self.items)
+
+    @model_validator(mode="after")
+    def _check_exemption_basis(self) -> InvoiceCreate:
+        if self.vat_exemption_basis is not None and not self.has_exempt_items:
+            raise ValueError("vat_exemption_basis applies only to invoices with 'zw' items")
+        return self
 
     @model_validator(mode="after")
     def _check_dates(self) -> InvoiceCreate:
@@ -348,11 +360,22 @@ class InvoiceOut(BaseModel):
     due_date: date
     payment_method: PaymentMethod
     notes: str | None
+    vat_exemption_basis: str | None
     items: list[InvoiceItemOut]
     vat_summary: list[VatSummaryOut]
     totals: TotalsOut
     pdf_url: str
     created_at: datetime
+
+
+class KsefSubmissionOut(BaseModel):
+    status: Literal["pending", "sent", "accepted", "rejected"]
+    environment: str
+    ksef_number: str | None
+    verification_url: str | None
+    upo_url: str | None
+    error: str | None
+    updated_at: datetime
 
 
 class InvoicePage(BaseModel):
